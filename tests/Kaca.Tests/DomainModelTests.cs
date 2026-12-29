@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Kaca.Tests.Fakes;
 using Kaca.Core.Common;
 using Kaca.Core.Game;
 using Kaca.Core.Levels;
@@ -184,6 +185,20 @@ public sealed class DomainModelTests
             Assert.DoesNotContain("DateTime.Now", text, StringComparison.Ordinal);
             Assert.DoesNotContain("DateTime.UtcNow", text, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void FakeRandomSource_VrtaZaporedjaInPreverjaMejo()
+    {
+        var fake = new FakeRandomSource(5, 0);
+        Assert.Equal(5, fake.NextInt(0, 10));
+        Assert.Equal(0, fake.NextInt(0, 1));
+        Assert.Equal(2, fake.CallCount);
+        // Po zapadnjem vrednosti se ponavlja.
+        Assert.Equal(0, fake.NextInt(0, 1));
+        Assert.Equal(3, fake.CallCount);
+        Assert.Throws<ArgumentOutOfRangeException>(() => fake.NextInt(5, 5));
+        Assert.Throws<InvalidOperationException>(() => new FakeRandomSource(99).NextInt(0, 10));
     }
 
     private static string FindRepositoryRoot()
