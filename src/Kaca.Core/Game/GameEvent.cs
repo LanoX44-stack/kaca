@@ -12,3 +12,5 @@ public sealed record SnakeDied(DeathCause Cause, Position Head) : GameEvent;
 public sealed record FoodSpawned(Position Position) : GameEvent;
 
 public sealed record HazardWarning(int TicksUntilEruption) : GameEvent;
+
+public sealed record DragonStoleApple(Position Position) : GameEvent;

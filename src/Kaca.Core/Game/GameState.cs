@@ -1,8 +1,9 @@
 using Kaca.Core.Levels;
+using Kaca.Core.Mechanics;
 
 namespace Kaca.Core.Game;
 
-/// <summary>Notranje, med koraki spremenljivo stanje enega poskusa.</summary>
+/// <summary>Notranje, med koraki spremenljivo stanje enega poskusa.&lt;/summary&gt;
 public sealed class GameState
 {
     public required LevelDefinition Definition { get; init; }
@@ -13,7 +14,7 @@ public sealed class GameState
 
     public GamePhase Phase { get; set; } = GamePhase.Playing;
 
-    /// <summary>Segmenti kače od glave (indeks 0) do repa.</summary>
+    /// <summary>Segmenti kače od glave (indeks 0) do repa.&lt;/summary&gt;
     public List<Position> Snake { get; set; } = [];
 
     public Direction Direction { get; set; } = Direction.Right;
@@ -34,5 +35,6 @@ public sealed class GameState
 
     public DragonState Dragon { get; set; } = DragonState.Empty;
 
-    public HashSet<Position> SeenStatic { get; } = [];
+    /// <summary>Megla stopnje 5; za stopnje brez megle se ne uporablja.&lt;/summary&gt;
+    public FogOfWar Fog { get; } = new();
 }

@@ -1,10 +1,11 @@
 using System.Collections.Immutable;
 using Kaca.Core.Levels;
+using Kaca.Core.Mechanics;
 using Kaca.Core.Random;
 
 namespace Kaca.Core.Game;
 
-/// <summary>Deterministično jedro igre. En klic <see cref="Step"/> obdela natanko en tick.</summary>
+/// <summary>Deterministično jedro igre. En klic <see cref="Step"/> obdela natanko en tick.&lt;/summary&gt;
 public sealed class GameEngine
 {
     private readonly IRandomSource _random;
@@ -19,21 +20,40 @@ public sealed class GameEngine
 
         _random = random;
         _state = CreateInitialState(definition, layout);
+        UpdateFogIfEnabled();
         EnsureApple();
     }
 
     public GameSnapshot Snapshot => ToSnapshot();
 
-    /// <summary>Zamenja notranje stanje (za ponovni zagon ali testne scenarije) in vrne posnetek.</summary>
+    /// <summary>Zamenja notranje stanje (za ponovni zagon ali testne scenarije) in vrne posnetek.&lt;/summary&gt;
     public GameSnapshot Reset(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
         _events.Clear();
         _state = state;
+
+        if (_state.Snake.Count == 0 && !_state.Layout.StartSnake.IsDefaultOrEmpty)
+        {
+            _state.Snake = _state.Layout.StartSnake.ToList();
+        }
+
+        if (_state.Guards.Count == 0 && !_state.Layout.GuardLoops.IsDefaultOrEmpty)
+        {
+            _state.Guards = Guards.CreateInitial(_state.Layout);
+        }
+
+        if (!_state.Dragon.IsPresent && !_state.Layout.DragonStart.IsDefaultOrEmpty)
+        {
+            _state.Dragon = new DragonState(_state.Layout.DragonStart, Direction.Left);
+        }
+
+        _state.Fog.Clear();
+        UpdateFogIfEnabled();
         return ToSnapshot();
     }
 
-    /// <summary>Doda smer v čakalno vrsto (največ 2). Zavrne 180° obrat in ponovitev zadnje smeri.</summary>
+    /// <summary>Doda smer v čakalno vrsto (največ 2). Zavrne 180° obrat in ponovitev zadnje smeri.&lt;/summary&gt;
     public bool EnqueueTurn(Direction direction)
     {
         if (_state.Phase != GamePhase.Playing || _state.PendingTurns.Count >= 2)
@@ -60,8 +80,10 @@ public sealed class GameEngine
             return GameStepResult.NoOp(ToSnapshot());
         }
 
+        // (1) Nov tick; faza nevarnosti se izračuna iz novega Ticka.
         _state.Tick++;
 
+        // (2) Uveljavitev vnosa smeri.
         if (input.Turn is { } turn)
         {
             EnqueueTurn(turn);
@@ -72,17 +94,52 @@ public sealed class GameEngine
             _state.Direction = _state.PendingTurns.Dequeue();
         }
 
+        // (3) Premik igralca: en korak ali dva, če se tick začne z glavo na ledu.
+        var slide = _state.Definition.Mechanics.HasIce
+            && IceTiles.ShouldSlide(_state.Layout, _state.Snake[0]);
         MovePlayerOneCell(_state.Direction);
+        if (_state.Phase == GamePhase.Playing && slide)
+        {
+            MovePlayerOneCell(_state.Direction);
+        }
 
+        // (4) Trki igralca z glavo stražarja oziroma Zmajem.
+        if (_state.Phase == GamePhase.Playing)
+        {
+            CheckPlayerHeadAgainstHazards();
+        }
+
+        // (5) Dokončanost stopnje (takoj brez nadaljnjih korakov tega ticka).
         if (_state.Phase != GamePhase.Playing)
         {
             return EmitAndSnapshot();
         }
 
+        // (6) Premik stražarjev in trk z njimi.
         MoveGuardsIfDue();
+        if (_state.Phase != GamePhase.Playing)
+        {
+            return EmitAndSnapshot();
+        }
+
+        // (7) Premik Zmaja in trk z njim.
         MoveDragonIfDue();
-        ResolveFireAndHazards();
+        if (_state.Phase != GamePhase.Playing)
+        {
+            return EmitAndSnapshot();
+        }
+
+        // (8) Ogenj ognjenih odprtin.
+        if (FireVents.AnyVentOccupied(_state.Layout, _state.Snake, _state.Tick))
+        {
+            Die(DeathCause.FireVent);
+            return EmitAndSnapshot();
+        }
+
+        // (9) Morebitno novo jabolko.
         EnsureApple();
+
+        // (10) Dogodki in nov posnetek.
         return EmitAndSnapshot();
     }
 
@@ -91,19 +148,6 @@ public sealed class GameEngine
         var startSnake = layout.StartSnake.IsDefaultOrEmpty
             ? CreateDefaultSnake(definition)
             : layout.StartSnake;
-
-        var guards = new List<GuardState>();
-        if (!layout.GuardLoops.IsDefaultOrEmpty)
-        {
-            for (var i = 0; i < layout.GuardLoops.Length; i++)
-            {
-                var loop = layout.GuardLoops[i];
-                if (!loop.Cells.IsDefaultOrEmpty)
-                {
-                    guards.Add(new GuardState(0, loop.Cells[0]));
-                }
-            }
-        }
 
         var dragon = layout.DragonStart.IsDefaultOrEmpty
             ? DragonState.Empty
@@ -115,7 +159,7 @@ public sealed class GameEngine
             Layout = layout,
             Snake = startSnake.ToList(),
             Direction = Direction.Right,
-            Guards = guards,
+            Guards = Guards.CreateInitial(layout),
             Dragon = dragon,
         };
     }
@@ -126,8 +170,11 @@ public sealed class GameEngine
         return [head, head.Translate(Direction.Left), head.Translate(Direction.Left).Translate(Direction.Left)];
     }
 
-    /// <summary>Premakne kačo za eno polje v dani smeri; ob jabolku takoj posodobi rast, točke in dogodke.</summary>
-    private bool MovePlayerOneCell(Direction direction)
+    /// <summary>
+    /// En eno-poljski premik glave: trki (rob, skala, telo), jed jabolka z rastjo in točkami,
+    /// portal (največ enkrat na korak) ter dokončanje stopnje ob zadnjem jabolku.
+    /// &lt;/summary&gt;
+    private void MovePlayerOneCell(Direction direction)
     {
         var target = _state.Snake[0].Translate(direction);
         if (_state.Definition.Edge == EdgeBehavior.Wrap)
@@ -138,13 +185,13 @@ public sealed class GameEngine
         if (CollisionRules.IsOutside(target, _state.Definition))
         {
             Die(DeathCause.Wall);
-            return false;
+            return;
         }
 
         if (CollisionRules.IsRock(target, _state.Layout))
         {
             Die(DeathCause.Rock);
-            return false;
+            return;
         }
 
         var willEat = _state.Apple == target;
@@ -153,20 +200,36 @@ public sealed class GameEngine
         if (CollisionRules.OccupiesSnake(target, _state.Snake, tailMoves))
         {
             Die(DeathCause.Self);
-            return false;
+            return;
         }
 
         _state.Snake.Insert(0, target);
-        if (!willEat)
-        {
-            _state.Snake.RemoveAt(_state.Snake.Count - 1);
-        }
-        else
+        if (willEat)
         {
             ResolveApple();
         }
+        else
+        {
+            _state.Snake.RemoveAt(_state.Snake.Count - 1);
+        }
 
-        return true;
+        // Portal se razreši le, če poskus še teče; če je ravno pojedel zadnje jabolko, je konec stopnje.
+        if (_state.Phase == GamePhase.Playing)
+        {
+            var portal = Portals.ResolveMove(_state.Layout, target, _state.Snake);
+            if (portal.Blocked)
+            {
+                Die(DeathCause.PortalBlocked);
+                return;
+            }
+
+            if (portal.Teleported)
+            {
+                _state.Snake[0] = portal.FinalHead;
+            }
+        }
+
+        UpdateFogIfEnabled();
     }
 
     private void ResolveApple()
@@ -193,7 +256,85 @@ public sealed class GameEngine
         _events.Add(new SnakeDied(cause, _state.Snake[0]));
     }
 
-    /// <summary>Poskrbi, da je na mreži natanko eno jabolko, če je igra še v teku.</summary>
+    private void CheckPlayerHeadAgainstHazards()
+    {
+        var head = _state.Snake[0];
+        if (Guards.HeadCollidesWithGuard(_state.Guards, head))
+        {
+            Die(DeathCause.GuardCollision);
+            return;
+        }
+
+        if (_state.Dragon.IsPresent && DragonAI.HeadTouchesDragon(_state.Dragon.Segments, head))
+        {
+            Die(DeathCause.DragonCollision);
+        }
+    }
+
+    private void MoveGuardsIfDue()
+    {
+        if (_state.Guards.Count == 0 || _state.Layout.GuardLoops.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        if (!Guards.ShouldMove(_state.Tick, _state.Definition.SpeedHz))
+        {
+            return;
+        }
+
+        var loops = _state.Layout.GuardLoops;
+        for (var i = 0; i < _state.Guards.Count && i < loops.Length; i++)
+        {
+            _state.Guards[i] = Guards.Advance(_state.Guards[i], loops[i]);
+        }
+
+        if (Guards.CollidesWithSnake(_state.Guards, _state.Snake))
+        {
+            Die(DeathCause.GuardCollision);
+        }
+    }
+
+    private void MoveDragonIfDue()
+    {
+        if (!_state.Dragon.IsPresent || _state.Apple is null)
+        {
+            return;
+        }
+
+        if (!DragonAI.ShouldMove(_state.Tick, _state.Definition.SpeedHz))
+        {
+            return;
+        }
+
+        var direction = DragonAI.ChooseStep(
+            _state.Definition,
+            _state.Layout,
+            _state.Dragon.Segments,
+            _state.Snake,
+            _state.Apple);
+        if (direction is null)
+        {
+            return;
+        }
+
+        var segments = DragonAI.Advance(_state.Dragon.Segments, direction.Value);
+        _state.Dragon = new DragonState(segments, direction.Value);
+
+        var newHead = segments[0];
+        if (_state.Apple == newHead)
+        {
+            _state.Apple = null;
+            _events.Add(new DragonStoleApple(newHead));
+        }
+
+        if (DragonAI.TouchesSnake(segments, _state.Snake))
+        {
+            Die(DeathCause.DragonCollision);
+        }
+    }
+
+    /// <summary>Poskrbi, da je na mreži natanko eno jabolko, če je igra še v teku.&lt;/summary&gt;
     private void EnsureApple()
     {
         if (_state.Phase != GamePhase.Playing || _state.Apple is not null)
@@ -205,7 +346,6 @@ public sealed class GameEngine
         var isFirstApple = !_state.FirstAppleSpawned;
         var valid = new List<Position>();
         var preferred = new List<Position>();
-        var center = new Position(definition.Width / 2, definition.Height / 2);
         var head = _state.Snake[0];
 
         for (var y = 0; y < definition.Height; y++)
@@ -213,7 +353,7 @@ public sealed class GameEngine
             for (var x = 0; x < definition.Width; x++)
             {
                 var position = new Position(x, y);
-                if (!IsValidFoodPosition(position, definition, isFirstApple, center))
+                if (!IsValidFoodPosition(position, definition, isFirstApple))
                 {
                     continue;
                 }
@@ -238,42 +378,33 @@ public sealed class GameEngine
         _events.Add(new FoodSpawned(chosen));
     }
 
-    private bool IsValidFoodPosition(
-        Position position,
-        LevelDefinition definition,
-        bool isFirstApple,
-        Position startCenter)
+    private bool IsValidFoodPosition(Position position, LevelDefinition definition, bool isFirstApple)
     {
         if (!position.IsWithin(definition.Width, definition.Height))
         {
             return false;
         }
 
-        if (_state.Layout.Rocks.Contains(position)
-            || _state.Layout.FoodBlocked.Contains(position)
+        var layout = _state.Layout;
+        if (layout.Rocks.Contains(position)
+            || layout.FoodBlocked.Contains(position)
+            || layout.Vents.Contains(position)
             || _state.Snake.Contains(position)
             || position == _state.Apple
-            || DragonOccupies(position))
+            || DragonOccupies(position)
+            || Portals.IsPortalCell(layout, position)
+            || IsGuardLoopCell(layout, position))
         {
             return false;
         }
 
-        if (UsesFireVents && _state.Layout.Vents.Contains(position))
-        {
-            return false;
-        }
-
-        if (isFirstApple
-            && Math.Abs(position.X - startCenter.X) <= 2
-            && Math.Abs(position.Y - startCenter.Y) <= 2)
+        if (isFirstApple && LevelBuilder.IsInStartRegion(position, definition))
         {
             return false;
         }
 
         return true;
     }
-
-    private bool UsesFireVents => _state.Definition.Mechanics.HasFireVents;
 
     private bool DragonOccupies(Position position)
     {
@@ -293,17 +424,30 @@ public sealed class GameEngine
         return false;
     }
 
-    // Mehanike, ki jih priklopijo kasnejše karte (ep-levels).
-    private void MoveGuardsIfDue()
+    private static bool IsGuardLoopCell(LevelLayout layout, Position position)
     {
+        if (layout.GuardLoops.IsDefaultOrEmpty)
+        {
+            return false;
+        }
+
+        foreach (var loop in layout.GuardLoops)
+        {
+            if (!loop.Cells.IsDefaultOrEmpty && loop.Cells.Contains(position))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    private void MoveDragonIfDue()
+    private void UpdateFogIfEnabled()
     {
-    }
-
-    private void ResolveFireAndHazards()
-    {
+        if (_state.Definition.Mechanics.Fog && _state.Snake.Count > 0)
+        {
+            _state.Fog.Update(_state.Snake[0], _state.Layout);
+        }
     }
 
     private GameStepResult EmitAndSnapshot()
@@ -328,7 +472,7 @@ public sealed class GameEngine
             Dragon = _state.Dragon,
             Layout = _state.Layout,
             DeathCause = _state.DeathCause,
-            SeenStatic = _state.SeenStatic.ToImmutableHashSet(),
+            SeenStatic = _state.Fog.SeenStatic.ToImmutableHashSet(),
         };
     }
 }

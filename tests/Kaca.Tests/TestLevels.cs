@@ -34,6 +34,29 @@ internal static class TestLevels
         return new LevelLayout { StartSnake = snake.ToImmutableArray() };
     }
 
+    public static LevelLayout BuildLayout(
+        Position[]? startSnake = null,
+        Position[]? rocks = null,
+        PortalPair[]? portals = null,
+        Position[]? ice = null,
+        Position[]? vents = null,
+        GuardLoop[]? guardLoops = null,
+        Position[]? dragonStart = null,
+        Position[]? foodBlocked = null)
+    {
+        return new LevelLayout
+        {
+            StartSnake = (startSnake ?? []).ToImmutableArray(),
+            Rocks = (rocks ?? []).ToImmutableHashSet(),
+            Portals = (portals ?? []).ToImmutableArray(),
+            IceTiles = (ice ?? []).ToImmutableHashSet(),
+            Vents = (vents ?? []).ToImmutableHashSet(),
+            GuardLoops = (guardLoops ?? []).ToImmutableArray(),
+            DragonStart = (dragonStart ?? []).ToImmutableArray(),
+            FoodBlocked = (foodBlocked ?? []).ToImmutableHashSet(),
+        };
+    }
+
     public static GameState State(
         LevelDefinition definition,
         LevelLayout? layout = null,
@@ -42,7 +65,9 @@ internal static class TestLevels
         Position[]? snake = null,
         int applesEaten = 0,
         int score = 0,
-        int tick = 0)
+        int tick = 0,
+        GuardState[]? guards = null,
+        DragonState? dragon = null)
     {
         layout ??= Layout(new Position(5, 5), new Position(4, 5), new Position(3, 5));
         return new GameState
@@ -57,6 +82,8 @@ internal static class TestLevels
             FirstAppleSpawned = true,
             ApplesEaten = applesEaten,
             Score = score,
+            Guards = guards is null ? [] : [.. guards],
+            Dragon = dragon ?? DragonState.Empty,
         };
     }
 }
