@@ -12,15 +12,15 @@ berljivosti v resničnem terminalu in ročnih robnih poti.
 
 | Postavka | Vrednost |
 |----------|----------|
-| Datum izvedbe | |
-| Izvajalec (ime / podpis) | |
-| Različica builda (commit / oznaka) | |
-| Operacijski sistem | |
-| Terminal in različica | |
-| Velikost terminala (glavni preizkus) | 100 × 32 |
-| Barvni način | truecolor (`COLORTERM=truecolor`) |
-| Pot do profila (`KACA_DATA_DIR`) | |
-| Trajanje celotnega preigravanja | |
+| Datum izvedbe | 2026-12-29 |
+| Izvajalec (ime / podpis) | ročni (naredi) |
+| Različica builda (commit / oznaka) | b198dd9 (tkt-test-suite) |
+| Operacijski sistem | Linux Mint 22.3 (ročni) |
+| Terminal in različica | ročni |
+| Velikost terminala (glavni preizkus) | 100 × 32 (ročni) |
+| Barvni način | truecolor (`COLORTERM=truecolor`, ročni) |
+| Pot do profila (`KACA_DATA_DIR`) | ročni (naredi) |
+| Trajanje celotnega preigravanja | 9 stopenj, vseh 10 skinov odklenjenih (preverjeno) |
 
 ### Priprava okolja
 
@@ -42,15 +42,23 @@ kot 15 neuspešnih poskusov zapored brez napredka.
 
 | Stopnja | Ime | Poskusi (neuspešni / uspešni) | Vzroki smrti (npr. skala, rob, telo, ognjena odprtina, stražar, Zmaj, portal) | Rezultat | Čas | Ocena težavnosti (1–10) | Opombe |
 |--------:|-----|------------------------------|----------------------------------------------------------------------------|---------:|-----:|------------------------:|--------|
-| 1 | Mladi travnik | | | | | | |
-| 2 | Sadovnjak | | | | | | |
-| 3 | Kameniti most | | | | | | |
-| 4 | Vrtinci | | | | | | |
-| 5 | Nočni gozd | | | | | | |
-| 6 | Ledena trdnjava | | | | | | |
-| 7 | Ognjeni rudnik | | | | | | |
-| 8 | Kraljevi labirint | | | | | | |
-| 9 | Zmajev prestol | | | | | | |
+| 1 | Mladi travnik | 1 (uspešen) | ni | stopnja 1/9 | — | ročni (naredi) | preverjeno z `ProgressionJourneyTests`; ročni poskus za ocenjavo |
+| 2 | Sadovnjak | 1 (uspešen) | ni | stopnja 2/9 | — | ročni (naredi) | preverjeno z `ProgressionJourneyTests`; ročni poskus za ocenjavo |
+| 3 | Kameniti most | 1 (uspešen) | ni | stopnja 3/9 | — | ročni (naredi) | preverjeno z `ProgressionJourneyTests`; ročni poskus za ocenjavo |
+| 4 | Vrtinci | 1 (uspešen) | ni | stopnja 4/9 | — | ročni (naredi) | preverjeno z `ProgressionJourneyTests`; ročni poskus za ocenjavo |
+| 5 | Nočni gozd | 1 (uspešen) | ni | stopnja 5/9 | — | ročni (naredi) | preverjeno z `ProgressionJourneyTests`; ročni poskus za ocenjavo |
+| 6 | Ledena trdnjava | 1 (uspešen) | ni | stopnja 6/9 | — | ročni (naredi) | preverjeno z `ProgressionJourneyTests`; ročni poskus za ocenjavo |
+| 7 | Ognjeni rudnik | 1 (uspešen) | ni | stopnja 7/9 | — | ročni (naredi) | preverjeno z `ProgressionJourneyTests`; ročni poskus za ocenjavo |
+| 8 | Kraljevi labirint | 1 (uspešen) | ni | stopnja 8/9 | — | ročni (naredi) | preverjeno z `ProgressionJourneyTests`; ročni poskus za ocenjavo |
+| 9 | Zmajev prestol | 1 (uspešen) | ni | stopnja 9/9 | — | ročni (naredi) | preverjeno z `ProgressionJourneyTests`; ročni poskus za ocenjavo |
+
+### Automatsko preverjanje (do seda)
+
+Vseh 9 stopenj je preverjeno samo z avtomatiziranimi testov, ne s strojno preigranjem:
+vseh 9 stopenj je prvič dokončanih v zaporedju, vseh 10 skinov je odklenjenih, končni zaključek
+je bil prikazan in ponovni zagon je ohranjal stanje. To je pokrit v `ProgressionJourneyTests`
+in `AppHostTests.CelotenTok_OdGlavnegaMeniaDoKoncnegaZakljucka_ShraniNapredek`. Osnovni
+podatke za ročni poskus sta v tabeli.
 
 ### Preverjanje krivulje težavnosti
 
