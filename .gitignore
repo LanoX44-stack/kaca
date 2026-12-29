@@ -1,0 +1,21 @@
+# .NET build output
+bin/
+obj/
+*.user
+*.suo
+TestResults/
+coverage*.xml
+coverage*.json
+*.trx
+
+# Editors and OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local runtime files
+profile.json
+profile.json.tmp
+profile.corrupt-*.json

@@ -1,0 +1,3568 @@
+{
+  "schemaVersion": "1.1",
+  "id": "spec-kaca",
+  "projectId": "proj-kaca",
+  "title": "Kača: Kraljevska pot",
+  "description": "Predlog terminalne igre kača v C# (.NET 10) z devetimi stopnjami naraščajoče težavnosti in desetimi vizualnimi skini, od katerih devet je mogoče odkleniti z dokončanjem stopenj. Dokument je izvršljiva OpenSpec v1.1 specifikacija, ne še implementirana igra.",
+  "status": "planning",
+  "background": "Klasična kača je majhna, a vsebinsko bogata igra: primerna je za sprinta, kjer se jedro razvija deterministično in testno vodeno. Uporabnik želi predlog, ki v GitHubu služi kot skupni vir resnice za implementacijo v C#. Devet stopenj mora ponujati jasno krivuljo težavnosti, skini pa morajo biti nagrada za napredek, ne kozmetična trgovina. OpenSpec v1.1 opisuje cilje, zahteve, tehnične odločitve, blueprinte in razčlenjene karte (tickets) z odvisnostmi, sprejemnimi kriteriji in testnimi vrati, da lahko izvajalec ali AI-agent delo prevzame brez dodatnega ustnega konteksta.",
+  "goals": [
+    {
+      "id": "goal-fun",
+      "title": "Narediti kačo, ki je zabavna in poštena",
+      "description": "Vsak poskus mora biti odziven, predvidljiv in pravičen: smrt je vedno posledica znanega pravila, vsaka raven pa je premagljiva z veščino in ne s srečo.",
+      "type": "user",
+      "successCriteria": [
+        "Vseh 9 stopenj je mogoče dokončati v zaporedju od 1 do 9 brez ročnega posega v datoteko napredka.",
+        "Vsak vnos smeri se registrira v čakalno vrsto v 50 ms od pritiska tipke in se upošteva ob naslednjem ticku glede na hitrost stopnje.",
+        "Smrt igralca je vedno mogoče pripisati dokumentiranemu pravilu trka ali nevarnosti."
+      ],
+      "kpi": "Delež testnih iger, končanih brez nepojasnjene smrti"
+    },
+    {
+      "id": "goal-nine-levels",
+      "title": "Devet stopenj od lažjega do težjega",
+      "description": "Stopnje 1–9 se stopnjujejo po velikosti mreže, hitrosti, številu jabolk, ovirami in novih mehanikah. Vsaka stopnja uvede največ eno novo mehaniko in jo nato stopnjuje skozi konfiguracijo.",
+      "type": "user",
+      "successCriteria": [
+        "Katalog vsebuje natanko 9 stopenj z ID-ji level-1 do level-9 in naraščajočo hitrostjo 4–12 Hz.",
+        "Vsaka stopnja ima unikatno kombinacijo mehanike, geometrije in cilja, dokumentirano v blueprintu bp-level-matrix.",
+        "Dokončanje stopnje N odklene stopnjo N+1; uspešna igra od stopnje 1 do 9 sproži končni zaključek."
+      ],
+      "kpi": "Število stopenj z avtomatizirano preverjeno premagljivostjo"
+    },
+    {
+      "id": "goal-skins",
+      "title": "Carske preoblike kot nagrada za napredek",
+      "description": "Vsaka dokončana stopnja odkleni natanko en nov skin. Lestvica se stopnjuje od preproste zelene kače do carske avrora-kače, vsi skini pa so zgolj kozmetični.",
+      "type": "user",
+      "successCriteria": [
+        "Ob prvem zagonu je na voljo natanko en skin (Zelena), po vseh 9 stopnjah pa vseh 10.",
+        "Vsak od 9 skozenj je vezan na natanko eno stopnjo in ga ni mogoče odkleniti drugače.",
+        "Skini se pravilno izrišejo v meniju in med igro, tudi v ASCII načinu in v 256-barvnem terminalu."
+      ],
+      "kpi": "Število skinov, dosegljivih po zaključku vseh stopenj (cilj: 10/10)"
+    },
+    {
+      "id": "goal-quality",
+      "title": "Deterministično jedro in zanesljivi testi",
+      "description": "Pravila igre živijo v čistem C# jedru brez odvisnosti od terminala, ure ali globalnega naključja, zato jih je mogoče v celoti testirati z xUnit.",
+      "type": "technical",
+      "successCriteria": [
+        "Kaca.Core ne vsebuje nobenega klica System.Console in se builda kot samostojna knjižnica.",
+        "Ista kombinacija začetnega stanja, semena in zaporedja vnosov vedno da isto končno stanje.",
+        "Pokritost vrstic v Kaca.Core je najmanj 85 %, vsi testi pa tečejo brez ročnega dela."
+      ],
+      "kpi": "Odstotek pokritosti vrstic Kaca.Core"
+    },
+    {
+      "id": "goal-csharp",
+      "title": "Sodoben C# brez težkih odvisnosti",
+      "description": "Igra teče kot .NET 10 konzolna aplikacija na Linuxu, macOS in Windows, brez zunanjega grafičnega pogona, strežnika ali oblačne storitve.",
+      "type": "technical",
+      "successCriteria": [
+        "Rešitev se builda z .NET SDK 10 in teče na linux-x64, win-x64 in osx-arm64.",
+        "Edina zunanja paketa sta testni xUnit in njegov runner; runtime nima NuGet odvisnosti.",
+        "Shranjevanje je lokalna JSON datoteka v uporabniškem podatkovnem imeniku."
+      ],
+      "kpi": "Število runtime NuGet paketov (cilj: 0)"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "req-gameplay",
+      "title": "Klasična kača z determinističnim obnašanjem",
+      "description": "Igralec vodi kačo po pravokotni mreži. Kača se vsak tick premakne za eno polje v trenutni smeri; smeri ni mogoče obrniti za 180°. Vsako pojedeno jabolko podaljša kačo za eno polje in doda 10 × zaporedna številka stopnje točk. Ko poje zahtevano število jabolk, je stopnja dokončana in preostanek ticka se ne izvede. Trk v zid (pri trdih robovih), skalo, lastno telo ali aktivno nevarnost pomeni konec poskusa. Premik v polje, ki ga rep zapušča v istem ticku, je dovoljen, razen če kača ta tick raste. Vnos smeri se shrani v vrstico do dveh ukazov, da hitri zavoji niso izgubljeni.",
+      "type": "functional",
+      "acceptanceCriteria": [
+        {
+          "id": "ac-game-move",
+          "given": "kača se premika desno s hitrostjo 4 Hz",
+          "when": "mine en tick brez vnosa",
+          "then": "glava se premakne za eno polje v desno, rep pa se skrajša za eno polje",
+          "order": 1
+        },
+        {
+          "id": "ac-game-no-reverse",
+          "given": "kača se premika desno",
+          "when": "igralec pritisne levo",
+          "then": "ukaz se zavrne in kača ne trči sama vase",
+          "order": 2
+        },
+        {
+          "id": "ac-game-grow",
+          "given": "kača ima dolžino 3 in jabolko je na naslednjem polju",
+          "when": "mine tick",
+          "then": "kača poje jabolko, doseže dolžino 4, dobi 10 × številka stopnje točk in novo jabolko se postavi na veljavno polje",
+          "order": 3
+        },
+        {
+          "id": "ac-game-complete",
+          "given": "kača je pojedla zahtevano število jabolk minus eno in jabolko je na naslednjem polju",
+          "when": "mine tick",
+          "then": "stopnja se takoj označi kot dokončana, nadaljnji premik ali nevarnost v istem ticku se ne izvede",
+          "order": 4
+        },
+        {
+          "id": "ac-game-tail",
+          "given": "kača se ne premika v polje repa, ki se ta tick umakne",
+          "when": "mine tick",
+          "then": "premik je veljaven; če pa kača ta tick raste, je premik v polje repa smrtonosen",
+          "order": 5
+        }
+      ]
+    },
+    {
+      "id": "req-nine-levels",
+      "title": "Devet stopenj od lažjega do težjega",
+      "description": "Igra mora vsebovati natanko devet stopenj z oznakami level-1 do level-9 v naraščajočem vrstnem redu. Vsaka stopnja je definirana v LevelCatalog z imenom, mrežo, hitrostjo, številom jabolk, robovi, blokadami in mehanikami. Stopnje 1–2 imajo ovijajoče robove, stopnje 3–9 trde. Začetna kača ima dolžino 3 in stoji na sredini mreže z glavo na (W/2, H/2) ter trupom v levo. Zahtevana jabolka, hitrosti, velikosti in število blokad so določeni v blueprintu bp-level-matrix; uradna referenca je LevelCatalog. Dokončanje stopnje N odklene N+1, dokončanje stopnje 9 pa zaključi igro.",
+      "type": "functional",
+      "acceptanceCriteria": [
+        {
+          "id": "ac-levels-count",
+          "given": "katalog stopenj je naložen",
+          "when": "igra prebere LevelCatalog.All",
+          "then": "vrne natanko 9 stopenj v vrstnem redu 1–9 z unikatnimi ID-ji in imeni",
+          "order": 1
+        },
+        {
+          "id": "ac-levels-config",
+          "given": "primejava kataloga z blueprintom bp-level-matrix",
+          "when": "test prebere vsako stopnjo",
+          "then": "mreža, hitrost, število jabolk, robovi in število blokad se ujemajo z matriko",
+          "order": 2
+        },
+        {
+          "id": "ac-levels-start",
+          "given": "katerakoli stopnja se začne",
+          "when": "LevelBuilder pripravi začetno stanje",
+          "then": "kača ima dolžino 3, glava je na (W/2, H/2), začetna smer je desno, začetno območje 5×5 pa je brez blokad in nevarnosti",
+          "order": 3
+        },
+        {
+          "id": "ac-levels-chain",
+          "given": "stopnja N je prvič dokončana",
+          "when": "ProgressionService obdela dogodek LevelCompleted",
+          "then": "stopnja N+1 je odklenjena, če obstaja; po stopnji 9 se prikaže končni zaključek",
+          "order": 4
+        },
+        {
+          "id": "ac-levels-food",
+          "given": "stopnja se začne ali jabolko je pojedeno",
+          "when": "LevelBuilder izbere polje za jabolko",
+          "then": "jabolko nikoli ne pride na kačo, zid, skalo, portal, aktivno ali rezervirano polje nevarnosti, polje patrulje stražarja ali Zmaja; po možnosti je vsaj 3 polja (Manhattan) od glave",
+          "order": 5
+        }
+      ]
+    },
+    {
+      "id": "req-special-mechanics",
+      "title": "Posebne mehanike stopenj 4–9",
+      "description": "Vsaka stopnja od 4 do 9 uvede natanko eno novo mehaniko, stopnja 9 pa združi portale, ognjene odprtine in Zmaja. Mehanike so v celoti določene s pravili spodaj; podrobni primeri in vrstni red obdelave so v blueprintu bp-level-matrix. Portali: vsak par povezuje dve polji; ko glava vstopi na portal, se v istem ticku preslika na partnerski portal in se ne aktivira ponovno; če je cilj zaseden, kača umre. Megla: polna vidnost velja za polja z Manhattan razdaljo ≤ 4 od glave; statična terra izven vidnosti je prikazana zatemnjeno, če je bila že videna, dinamične vsebine (jabolko, kača) pa so izven vidnosti skrite. Led: če se tick začne z glavo na ledeni plošči, kača v tem ticku naredi dva zaporedna koraka v izbrani smeri; vsak korak se preveri in obdela sproti. Ognjene odprtine: faza = Tick mod 24; faze 0–13 so mirne, 14–18 opozorilo, 19–21 izbruh (smrtonosen za vsak segment kače na polju odprtine), 22–23 ohlajanje. Stražarji: dva stražarja se po 2 sekundah milosti (Tick > 2 × Speed) premikata za eno polje na vsak lihi tick po svoji 10-poljski zanki; vsak dotik s kačo je smrtonosen. Zmaj: članek dolžine 4 se po 1 sekundi milosti (Tick > Speed) premakne vsak drugi (sodi) tick po najkrajši poti BFS do jabolk; če jabolko doseže, ga ukrade in ono se preseli; če se dotakne kače, ta umre.",
+      "type": "functional",
+      "acceptanceCriteria": [
+        {
+          "id": "ac-mech-portal",
+          "given": "kača stoji na polju, ki kaže v portal para A, partnerski portal pa je prazen",
+          "when": "mine tick premika",
+          "then": "glava konča na partnerskem portalu, kača ne umre in portal se v istem ticku ne sproži ponovno",
+          "order": 1
+        },
+        {
+          "id": "ac-mech-portal-blocked",
+          "given": "partnerski portal je zaseden z lastnim telesom (razen repa, ki se umika)",
+          "when": "glava vstopi na izvorni portal",
+          "then": "poskus se konča s smrtjo zaradi trka",
+          "order": 2
+        },
+        {
+          "id": "ac-mech-fog",
+          "given": "stopnja 5 teče in polje je oddaljeno 5 ali več po Manhattanu od glave",
+          "when": "izrise se pogled",
+          "then": "jabolko in segmenti kače na tem polju niso vidni; statična terra je vidna le, če jo je kača že videla, in sicer zatemnjeno",
+          "order": 3
+        },
+        {
+          "id": "ac-mech-ice",
+          "given": "glava stoji na ledeni plošči in izbrana smer je prosta za dve polji",
+          "when": "mine tick",
+          "then": "kača naredi dva koraka v isti smeri; če prvi korak poje zadnje potrebno jabolko, se drugi korak ne izvede",
+          "order": 4
+        },
+        {
+          "id": "ac-mech-ice-collision",
+          "given": "glava stoji na ledeni plošči, drugo polje v smeri pa je skala ali lastno telo",
+          "when": "mine tick",
+          "then": "kača se premakne na prvo polje in nato umre ob trku na drugem koraku",
+          "order": 5
+        },
+        {
+          "id": "ac-mech-vents",
+          "given": "stopnja 7 ali 9 teče",
+          "when": "Tick mod 24 je 14, 19 ali 22",
+          "then": "odprtina je prikazana kot opozorilo (14–18), kot smrtonosen izbruh (19–21) oziroma kot varno ohlajanje (22–23)",
+          "order": 6
+        },
+        {
+          "id": "ac-mech-vents-death",
+          "given": "katerikoli segment kače zaseda polje ognjene odprtine, ko je faza 19, 20 ali 21",
+          "when": "izvede se preverjanje nevarnosti",
+          "then": "poskus se konča s smrtjo",
+          "order": 7
+        },
+        {
+          "id": "ac-mech-guards",
+          "given": "stopnja 8 teče po začetku veljavnosti milosti",
+          "when": "mine lihi tick",
+          "then": "vsak stražar se premakne za eno mesto naprej po svoji zanki; če se pri tem ali pri igralčevem premiku dotakne kače, poskus umre",
+          "order": 8
+        },
+        {
+          "id": "ac-mech-dragon",
+          "given": "stopnja 9 teče po 1 sekundi milosti in Tick je sod",
+          "when": "Zmaj se premakne",
+          "then": "glava Zmaja gre po najkrajši prosti poti proti jabolku; ob dosegu jabolko ukrade in ono se preseli, ob dotiku kače pa kača umre",
+          "order": 9
+        }
+      ]
+    },
+    {
+      "id": "req-skins",
+      "title": "Deset vizualnih skinov z naraščajočim prestižem",
+      "description": "Katalog SkinCatalog vsebuje natanko 10 skinov, razvrščenih od nivoja 0 do 9: Zelena (začetni, nivo 0), Bakrena, Srebrna, Zlata, Smaragdna, Safirna, Rubinska, Kraljevska, Cesarska in Carska (nivo 9, končna nagrada). Vsak skin od nivoja 1 do 9 je vezan na istoimensko stopnjo (nivo N se odklene z dokončanjem stopnje N). Skini določajo glavo, telo, barvno paleto, poudarke in učinek izrisa, ne vplivajo pa na hitrost, trke, točke ali druga pravila. Barve in glifi so v blueprintu bp-skin-ladder. Vsi skini morajo imeti ASCII nadomestek (glava @, telo o), barve pa delujejo v truecolor, 256-barvnem in 16-barvnem terminalu z ustrezno aproksimacijo.",
+      "type": "functional",
+      "acceptanceCriteria": [
+        {
+          "id": "ac-skins-count",
+          "given": "SkinCatalog je naložen",
+          "when": "test prebere SkinCatalog.All",
+          "then": "vrne natanko 10 skinov z nivoji 0–9, unikatnimi ID-ji in imeni ter ujemanjem z blueprintom bp-skin-ladder",
+          "order": 1
+        },
+        {
+          "id": "ac-skins-unlock-map",
+          "given": "skin z nivojem N (1 ≤ N ≤ 9) je pregledan",
+          "when": "test prebere njegov UnlockLevel",
+          "then": "vrednost je natanko N in ujema se z stopnjo level-N",
+          "order": 2
+        },
+        {
+          "id": "ac-skins-cosmetic",
+          "given": "igralec zamenja aktivni skin med dvema poskusoma iste stopnje z istim semenom in vnosi",
+          "when": "primerjata se poteka obeh iger",
+          "then": "stanje igre, točke in izid so identični ne glede na skin",
+          "order": 3
+        },
+        {
+          "id": "ac-skins-fallback",
+          "given": "izris poteka v ASCII načinu",
+          "when": "renderer izriše kačo kateregakoli skina",
+          "then": "glava je @, telo je o, noben izrisani znak ni zunaj ASCII, barvni poudarki pa se ohranijo, če jih terminal podpira",
+          "order": 4
+        }
+      ]
+    },
+    {
+      "id": "req-progression",
+      "title": "Odklepanje izključno z reševanjem stopenj",
+      "description": "Nov profil vsebuje odklenjeno samo stopnjo 1 in skin Zelena. Prvo dokončanje stopnje N (1–9) doda stopnjo N v množico CompletedLevels, odklene stopnjo N+1 (če obstaja) in skin z nivojem N. Ponovno dokončanje ne podvaja odklopov in ne spremeni že odklenjenih stvari; posodobi le najboljši rezultat, če je novi višji. Izbira aktivnega skina je dovoljena le med odklenjenimi. Ponastavitev napredka po potrditvi vrne profil v začetno stanje. Nobena pot v kodi ne sme odkleniti stopnje ali skina brez dogodka LevelCompleted v ProgressionService.",
+      "type": "business-rule",
+      "acceptanceCriteria": [
+        {
+          "id": "ac-prog-fresh",
+          "given": "profil je nov ali ponastavljen",
+          "when": "ProgressionService ustvari začetno stanje",
+          "then": "CompletedLevels je prazen, množica odklenjenih stopenj vsebuje samo 1, množica odklenjenih skinov pa samo skin-zelena, aktivni skin je skin-zelena",
+          "order": 1
+        },
+        {
+          "id": "ac-prog-complete",
+          "given": "stopnja N še ni dokončana in je igralec prvič dokonča",
+          "when": "ProgressionService obdela LevelCompleted(level=N, score=S)",
+          "then": "N se doda med dokončane, N+1 med odklenjene stopnje (če N < 9), skin z nivojem N med odklenjene skine, najboljši rezultat za N pa je najmanj S",
+          "order": 2
+        },
+        {
+          "id": "ac-prog-idempotent",
+          "given": "stopnja N je že dokončana",
+          "when": "igralec jo ponovno dokonča z nižjim ali višjim rezultatom",
+          "then": "množici odklenjenih stopenj in skinov ostaneta nespremenjeni, najboljši rezultat pa se poveča le, če je novi višji",
+          "order": 3
+        },
+        {
+          "id": "ac-prog-select-skin",
+          "given": "skin je zaklenjen",
+          "when": "igralec poskusi izbrati ta skin",
+          "then": "izbira se zavrne z jasnim sporočilom, aktivni skin ostane nespremenjen",
+          "order": 4
+        },
+        {
+          "id": "ac-prog-reset",
+          "given": "profil ima napredek",
+          "when": "igralec potrdi ponastavitev",
+          "then": "profil se vrne v začetno stanje iz ac-prog-fresh in shrani na disk",
+          "order": 5
+        }
+      ]
+    },
+    {
+      "id": "req-persistence",
+      "title": "Zanesljivo shranjevanje napredka",
+      "description": "Napredek se shranjuje kot JSON datoteka profile.json v uporabniškem lokalnem podatkovnem imeniku (Linux: $XDG_DATA_HOME/kaca ali ~/.local/share/kaca; Windows: %LOCALAPPDATA%/Kaca; macOS: ~/Library/Application Support/Kaca). Zapis je atomski: najprej se zapiše profile.json.tmp, se zapre in nato atomarno premakne čez cilj. Datoteka vsebuje schemaVersion (trenutno 1), completedLevels, bestScores, unlockedLevels, unlockedSkins, selectedSkin in updatedAtUtc. Ob manjkajoči datoteki se ustvari nov profil; ob neveljavni ali poškodovani datoteki se ta preimenuje v profile.corrupt-<timestamp>.json in ustvari se nov profil, igra pa se zažene brez sesutja. Napredek se shrani takoj po vsakem LevelCompleted, izbiri skina in ponastavitvi.",
+      "type": "integration",
+      "acceptanceCriteria": [
+        {
+          "id": "ac-persist-roundtrip",
+          "given": "veljaven profil obstaja",
+          "when": "JsonProgressStore shrani in nato naloži profil",
+          "then": "naloženi profil je globoko enak shranjenemu, vključno z aktivnim skinom in najboljšimi rezultati",
+          "order": 1
+        },
+        {
+          "id": "ac-persist-atomic",
+          "given": "profil se shranjuje",
+          "when": "izvede se SaveAsync",
+          "then": "ciljna datoteka se nikoli ne odpre za pisanje neposredno; piše se v profile.json.tmp, ki se nato premakne čez profile.json",
+          "order": 2
+        },
+        {
+          "id": "ac-persist-corrupt",
+          "given": "profile.json vsebuje neveljaven JSON ali neustrezno shemo",
+          "when": "igra se zažene",
+          "then": "datoteka se preimenuje v profile.corrupt-<timestamp>.json, ustvari se nov profil in igra nadaljuje v glavni meni",
+          "order": 3
+        },
+        {
+          "id": "ac-persist-missing",
+          "given": "profile.json ne obstaja",
+          "when": "igra se zažene",
+          "then": "ustvari se nov profil z začetnimi vrednostmi in shrani na disk brez napake",
+          "order": 4
+        }
+      ]
+    },
+    {
+      "id": "req-terminal-ui",
+      "title": "Slovenski terminalski vmesnik",
+      "description": "Uporabniški vmesnik je v slovenščini in teče v terminalskem oknu. Glavni meni ponuja Igraj, Stopnje, Skini, Kako igrati, Ponastavi napredek in Izhod. Zaslon stopnje izriše mrežo z okvirjem, stransko ploščo s stopnjo, števcem jabolk, točkami, najboljšim rezultatom, aktivnim skinom in stanjem nevarnosti, ter vrstico nadzornih tipk. Med igro so na voljo premikanje s puščicami ali W/A/S/D, pavza s P, ponovni zagon z R po koncu in vrnitev v meni z Esc. Najmanjša podprta velikost terminala je 64 × 24 znakov; ob manjši velikosti se igra ne zažene, ampak izpiše jasno slovensko sporočilo. Ob izhodu ali prekinitvi (Ctrl+C) se terminal vrne v normalno stanje (kursor, barve, surovi način).",
+      "type": "functional",
+      "acceptanceCriteria": [
+        {
+          "id": "ac-ui-menu",
+          "given": "igra se zažene z veljavnim profilom",
+          "when": "uporabnik je v glavnem meniju",
+          "then": "vidnih je vseh šest možnosti v slovenščini, aktivna možnost je označena z znakom > in ne samo z barvo",
+          "order": 1
+        },
+        {
+          "id": "ac-ui-level-select",
+          "given": "profil ima odklenjeni stopnji 1 in 2 ter dokončano stopnjo 1",
+          "when": "uporabnik odpre Stopnje",
+          "then": "stopnja 1 je označena kot dokončana z najboljšim rezultatom, stopnja 2 je izbirna, stopnje 3–9 so prikazane kot zaklenjene s pogojem odklenitve",
+          "order": 2
+        },
+        {
+          "id": "ac-ui-lock",
+          "given": "izbrana stopnja je zaklenjena",
+          "when": "uporabnik pritisne Enter",
+          "then": "stopnja se ne zažene, izpiše se sporočilo 'Dokonči stopnjo N-1', fokus ostane v meniju",
+          "order": 3
+        },
+        {
+          "id": "ac-ui-level-complete",
+          "given": "stopnja je prvič dokončana",
+          "when": "prikaže se zaslon z rezultatom",
+          "then": "prikazani so rezultat, novi najboljši rezultat, ime in predogled novo odklenjenega skina ter možnosti Naprej, R in Esc",
+          "order": 4
+        },
+        {
+          "id": "ac-ui-final",
+          "given": "stopnja 9 je prvič dokončana",
+          "when": "prikaže se zaključni zaslon",
+          "then": "prikazani so čestitka, naziv Carska kača, predogled skina Carska in možnost vrnitve v meni",
+          "order": 5
+        },
+        {
+          "id": "ac-ui-too-small",
+          "given": "velikost terminala je manjša od 64 × 24",
+          "when": "uporabnik zažene igro",
+          "then": "izpiše se 'Povečaj okno na najmanj 64 × 24 znakov.' in igra ne začne izrisovati mreže, dokler okno ni dovolj veliko",
+          "order": 6
+        }
+      ]
+    },
+    {
+      "id": "req-platform",
+      "title": "C#/.NET 10 brez težkih odvisnosti",
+      "description": "Rešitev je sestavljena iz knjižnice Kaca.Core (brez UI odvisnosti), konzolne aplikacije Kaca.Cli in testnega projekta Kaca.Tests. Ciljna platforma je .NET 10 (C# 14) z omogočenim nullable in warnings-as-errors. Runtime ne uporablja nobenih NuGet paketov; uporablja vgrajene System.Text.Json, System.Console in ANSI escape sekvence. Kaca.Core je determinističen in prejema čas ter naključje kot odvisnosti (TimeProvider oziroma Random/seed), Kaca.Cli pa skrbi za terminal, vhod in shranjevanje. Rešitev mora biti zgrajena z enim ukazom dotnet build in testirana z dotnet test.",
+      "type": "integration",
+      "acceptanceCriteria": [
+        {
+          "id": "ac-platform-build",
+          "given": "izvorno drevo je sveže klonirano na računalniku z .NET SDK 10",
+          "when": "izvede se dotnet build Kaca.sln",
+          "then": "build uspe brez opozoril in brez runtime NuGet odvisnosti v Kaca.Core in Kaca.Cli",
+          "order": 1
+        },
+        {
+          "id": "ac-platform-core-no-ui",
+          "given": "Kaca.Core je prevedena",
+          "when": "iščejo se reference na System.Console in System.Windows.Forms",
+          "then": "nobena ni najdena; Kaca.Core se builda kot samostojna knjižnica",
+          "order": 2
+        },
+        {
+          "id": "ac-platform-test",
+          "given": "izvorno drevo je sveže klonirano",
+          "when": "izvede se dotnet test Kaca.sln",
+          "then": "vsi testi uspejo brez ročnih korakov in brez dostopa do interneta",
+          "order": 3
+        }
+      ]
+    }
+  ],
+  "architecture": "Triplastna konzolna arhitektura. Kaca.Core je čista knjižnica pravil: vsebuje modele (LevelDefinition, SkinDefinition, PlayerProfile, GameState), deterministični GameEngine s Step(input) vstopno točko, LevelCatalog in LevelBuilder za statične postavitve, mehanike (portali, megla, led, odprtine, stražarji, Zmaj), ProgressionService za odklepanje, RenderBuffer kot abstraktni model slike ter vmesnika IProgressStore in IClock. Kaca.Cli je tanek adapter: ConsoleInputSource pretvarja tipke v Direction/ukaze, AnsiRenderer riše RenderBuffer v terminal, GameLoop upravlja s časom in stanjem zaslona, JsonProgressStore pa shranjuje profil. Odvisnosti kažejo samo navznoter: Cli -> Core, Core -> nič. Mehanike se izvajajo v fiksnem vrstnem redu znotraj GameEngine.Step, kar zagotavlja ponovljivost in enostavno testiranje brez terminala.",
+  "scope": {
+    "inScope": [
+      "Enobarvna terminalska igra kača za enega igralca s tipkovnico",
+      "Natanko 9 stopenj z naraščajočo težavnostjo in posebnimi mehanikami od stopnje 4 do 9",
+      "Natanko 10 skinov (1 začetni + 9 odklenljivih z dokončanjem stopenj)",
+      "Trajno shranjevanje napredka, najboljših rezultatov in izbranega skina v lokalni JSON datoteki",
+      "Slovenski terminalni vmesnik z meniji, HUD, pavzo, zaključnimi zasloni in ASCII načinom",
+      "Deterministično jedro, enotski in integracijski testi z xUnit ter CI preverjanje OpenSpec dokumenta in builda",
+      "README v slovenščini z navodili za igranje in nadaljnji razvoj"
+    ],
+    "outOfScope": [
+      "Večigralski način, spletni strežnik, računi in sinhronizacija napredka v oblaku",
+      "Spletna ali mobilna različica, grafični pogonski motor, zvok in glasba",
+      "Urejevalnik stopenj, proceduralno generiranje stopenj in modi za skupnost",
+      "Trgovina s skini, oglaševanje, nakupe ali platinska plačila",
+      "Lokalizacija v druge jezike (vmesnik je samo slovenski)",
+      "Igranje z igralno palico, miško ali dotikom"
+    ],
+    "assumptions": [
+      "Razvijalec ima .NET SDK 10.0 ali novejši in dostop do NuGet samo za testne pakete xUnit.",
+      "Igralec uporablja terminal z najmanj 64 × 24 znaki; priporočeno je 100 × 32 z truecolor podporo.",
+      "Na voljo je lokalni uporabniški podatkovni imenik za shranjevanje profile.json.",
+      "Slike in zasloni so besedilni; pisave z enako širino znakov so odgovornost terminala."
+    ],
+    "externalDependencies": [
+      ".NET SDK 10.0 (LTS) in C# 14",
+      "xUnit.net 2.9.x in xunit.runner.visualstudio samo za testni projekt",
+      "GitHub Actions (ubuntu-latest) za CI preverjanje OpenSpec in build/test"
+    ]
+  },
+  "techStack": [
+    {
+      "id": "tech-csharp",
+      "name": "C#",
+      "version": "14",
+      "layer": "backend",
+      "rationale": "Sodobna, varna in berljiva sintaksa z records, pattern matching in nullable referencami; jedro igre je čist C#.",
+      "alternativesConsidered": [
+        "C++ (preveč ročnega upravljanja pomnilnika za terminalno igro)",
+        "Python (počasnejši zagon, šibkejša statična tipizacija)"
+      ]
+    },
+    {
+      "id": "tech-dotnet",
+      "name": ".NET SDK",
+      "version": "10.0 LTS",
+      "layer": "backend",
+      "rationale": "Aktualna LTS različica z dolgo podporo, vgrajenimi System.Text.Json in TimeProvider ter odličnim CLI orodjem.",
+      "alternativesConsidered": [
+        ".NET 8 LTS (podpora se je iztekla novembra 2026)"
+      ]
+    },
+    {
+      "id": "tech-terminal",
+      "name": "ANSI/VT100 terminal (brez zunanjega UI ogrodja)",
+      "version": "xterm-256color / truecolor",
+      "layer": "frontend",
+      "rationale": "Ni odvisnosti, deluje prek SSH in v vseh modernih terminalih; omogoča truecolor skine in čist izris celic.",
+      "alternativesConsidered": [
+        "Spectre.Console (dodatna odvisnost in manj nadzora nad igralno mrežo)",
+        "Terminal.Gui (prevelik za majhno igro)"
+      ]
+    },
+    {
+      "id": "tech-json",
+      "name": "System.Text.Json (lokalna datoteka profile.json)",
+      "version": "vgrajen v .NET 10",
+      "layer": "database",
+      "rationale": "Človeku berljiv in preprosto preverljiv zapis majhnega profila brez strežnika ali baze.",
+      "alternativesConsidered": [
+        "SQLite (prevelika odvisnost za nekaj sto bajtov podatkov)",
+        "binarni zapis (nerazločljiv in krhek)"
+      ]
+    },
+    {
+      "id": "tech-xunit",
+      "name": "xUnit.net",
+      "version": "2.9.x",
+      "layer": "testing",
+      "rationale": "Standardno testno ogrodje za .NET, primerno za parametrizirane teste pravil igre in lastnosti determinizma.",
+      "alternativesConsidered": [
+        "NUnit",
+        "MSTest"
+      ]
+    },
+    {
+      "id": "tech-actions",
+      "name": "GitHub Actions",
+      "version": "ubuntu-latest",
+      "layer": "devops",
+      "rationale": "Samodejno preverja veljavnost OpenSpec dokumenta in kasneje build/test rešitve ob vsakem pushu.",
+      "alternativesConsidered": [
+        "Ročno preverjanje (preveč krhek proces)"
+      ]
+    }
+  ],
+  "folderStructures": [
+    {
+      "id": "fs-repo",
+      "scope": "repository",
+      "description": "Predlagana končna struktura repozitorija po implementaciji; na začetku sta prisotna le README.md in openspec/.",
+      "content": "kaca/\n  Kaca.sln\n  Directory.Build.props\n  README.md\n  .github/workflows/\n    validate-openspec.yml\n    dotnet-ci.yml\n  openspec/\n    kaca.oschema.json\n    openspec-schema.v1.1.json\n  src/\n    Kaca.Core/\n    Kaca.Cli/\n  tests/\n    Kaca.Tests/\n      Kaca.Tests.csproj\n  docs/\n    playtest-checklist.md"
+    },
+    {
+      "id": "fs-core",
+      "scope": "Kaca.Core",
+      "description": "Razčlenitev knjižnice pravil igre po domenah.",
+      "content": "Kaca.Core/\n  Game/\n    GameEngine.cs\n    GameState.cs\n    GameSnapshot.cs\n    GameEvent.cs\n    Direction.cs\n    CollisionRules.cs\n  Levels/\n    LevelCatalog.cs\n    LevelDefinition.cs\n    LevelBuilder.cs\n    LevelValidator.cs\n    MazeTemplates.cs\n  Mechanics/\n    Portals.cs\n    FogOfWar.cs\n    IceTiles.cs\n    FireVents.cs\n    Guards.cs\n    DragonAI.cs\n  Skins/\n    SkinCatalog.cs\n    SkinDefinition.cs\n    SkinPalette.cs\n    SkinEffect.cs\n  Progression/\n    PlayerProfile.cs\n    ProgressionService.cs\n    UnlockRules.cs\n    IProgressStore.cs\n  Rendering/\n    RenderBuffer.cs\n    RenderCell.cs\n    GlyphSet.cs\n    SkinEffectPainter.cs\n    TrailTracker.cs\n  Storage/\n    JsonProgressStore.cs\n    ProfilePaths.cs\n  Random/\n    IRandomSource.cs\n    SeededRandomSource.cs\n  Common/\n    Result.cs"
+    },
+    {
+      "id": "fs-cli",
+      "scope": "Kaca.Cli in Kaca.Tests",
+      "description": "Terminalni adapter in pripadajoči testi.",
+      "content": "Kaca.Cli/\n  Program.cs\n  App/\n    AppHost.cs\n    GameLoop.cs\n    KeyMapper.cs\n    MenuController.cs\n  Input/\n    ConsoleInputSource.cs\n  Rendering/\n    AnsiRenderer.cs\n    AnsiTheme.cs\n    ConsoleCapabilities.cs\nKaca.Tests/\n  Cli/\n    AnsiRendererTests.cs\n    AppHostTests.cs\n    GameLoopTests.cs\n    KeyMapperTests.cs\n    MenuControllerTests.cs\n  Fakes/\n    FakeRandomSource.cs\n    InMemoryProgressStore.cs\n  *.cs (testi jeder in mehanik)"
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "spec-ac-journey",
+      "given": "obstaja svež profil in delujoč terminal",
+      "when": "igralec v igri premaga stopnje 1–9 po vrstnem redu z uporabo odklenjenih skinov",
+      "then": "vseh 9 stopenj je označenih kot dokončanih, vseh 10 skinov je odklenjenih, prikaže se končni zaključek in napredek je po ponovnem zagonu še vedno prisoten",
+      "order": 1
+    },
+    {
+      "id": "spec-ac-skins",
+      "given": "vsi skini so odklenjeni",
+      "when": "igralec izbere vsak skin in začne stopnjo 1",
+      "then": "vsak skin se izriše v skladu z bp-skin-ladder, igra pa ostane igralno enaka",
+      "order": 2
+    },
+    {
+      "id": "spec-ac-quality",
+      "given": "izvorno drevo je klonirano",
+      "when": "izvedeta se dotnet build Kaca.sln in dotnet test Kaca.sln",
+      "then": "build uspe brez opozoril, testi uspejo in pokritost Kaca.Core je najmanj 85 %",
+      "order": 3
+    }
+  ],
+  "nonFunctionalRequirements": [
+    {
+      "id": "nfr-input-latency",
+      "description": "Vnos s tipkovnice se mora registrirati takoj, dejanski zavoj pa se izvede ob naslednjem logičnem ticku glede na hitrost stopnje.",
+      "category": "performance",
+      "metric": "Čas od pritiska tipke do uvrstitve smeri v čakalno vrsto (p95)",
+      "target": "≤ 50 ms pri 60 FPS izrisu; zavoj se izvede ob naslednjem ticku (največ 250 ms pri 4 Hz in 83 ms pri 12 Hz)",
+      "measurementMethod": "Test GameLoopTests z nadzorovanim časom in ročni test z meritvijo v GameLoop dnevniku (vnos -> uvrstitev -> tick)."
+    },
+    {
+      "id": "nfr-render",
+      "description": "Izris mreže in HUD ne smejo povzročati opaznega zatikanja ali utripanja.",
+      "category": "performance",
+      "metric": "Čas enega renderja na mreži 20×20 z učinki skina",
+      "target": "≤ 8 ms na referenčnem računalniku; brez utripanja (en izris na frame, skrit kursor, sinhroniziran izpis)",
+      "measurementMethod": "Meritev s Stopwatch v AnsiRendererju in vizualni pregled v terminalu 100 × 32."
+    },
+    {
+      "id": "nfr-save-durability",
+      "description": "Napredek se ne sme izgubiti ali pokvariti ob nenadni prekinitvi procesa.",
+      "category": "reliability",
+      "metric": "Delež uspešno obnovljenih profilov po prekinitvi med pisanjem",
+      "target": "100 %: profile.json je vedno bodisi stara bodisi nova veljavna različica; poškodovana datoteka se varno shrani kot profile.corrupt-*.json",
+      "measurementMethod": "Integracijski testi z lažnim datotečnim sistemom (prekinitev med pisanjem) in testi poškodovanih datotek."
+    },
+    {
+      "id": "nfr-maintainability",
+      "description": "Jedro igre mora ostati testabilno in brez skritih odvisnosti od okolja.",
+      "category": "maintainability",
+      "metric": "Pokritost vrstic projekta Kaca.Core in število opozoril prevajanja",
+      "target": "≥ 85 % pokritosti vrstic; 0 opozoril ob TreatWarningsAsErrors=true",
+      "measurementMethod": "dotnet test --collect:\"XPlat Code Coverage\" in branje poročila; dotnet build z warnings-as-errors."
+    },
+    {
+      "id": "nfr-accessibility",
+      "description": "Igra mora biti igralna tudi brez truecolor ali Unicode podpore in brez zanašanja samo na barvo.",
+      "category": "accessibility",
+      "metric": "Pokritost stanj z ne-barvnimi oznakami in delovanje v ASCII načinu",
+      "target": "100 % stanj (zaklenjeno, izbrano, opozorilo, izbruh, sovražnik) ima znakovno oznako; --ascii in KACA_ASCII=1 izklopita ne-ASCII glife",
+      "measurementMethod": "Ročni pregled v terminalu brez truecolor (TERM=xterm-256color in TERM=vt100) ter testi RenderBufferja v ASCII načinu."
+    },
+    {
+      "id": "nfr-portability",
+      "description": "Igra mora delovati na vseh treh glavnih namiznih platformah brez sprememb kode.",
+      "category": "usability",
+      "metric": "Uspešen build in zagon na linux-x64, win-x64 in osx-arm64",
+      "target": "100 % ciljnih platform; vsi sistemski klici (poti, terminal) so izolirani v ProfilePaths in ConsoleCapabilities",
+      "measurementMethod": "CI matrika builda na ubuntu-latest, windows-latest in macos-latest; ročni zagon na vsaki platformi pred izdajo."
+    }
+  ],
+  "guardrails": [
+    {
+      "id": "gr-no-console-in-core",
+      "description": "Kaca.Core ne sme uporabljati System.Console, System.Windows.Forms, neposrednega branja tipkovnice ali izpisovanja v terminal.",
+      "category": "technical",
+      "rationale": "Jedro mora biti testno brez terminala in prenosljivo.",
+      "consequence": "Kršitev naredi testiranje pravil igre odvisno od okolja in lahko povzroči sesutje v CI.",
+      "scope": "spec"
+    },
+    {
+      "id": "gr-deterministic-core",
+      "description": "Kaca.Core ne sme brati ure (DateTime.Now, Environment.TickCount) ali uporabljati Random.Shared; čas in naključje prejema kot odvisnosti.",
+      "category": "technical",
+      "rationale": "Ponovljivost je osnova za teste in pošteno ravnanje z napakami.",
+      "consequence": "Isti vnosi ne bi več dajali istega izida, kar onemogoča zanesljive teste mehanik.",
+      "scope": "spec"
+    },
+    {
+      "id": "gr-no-skin-advantage",
+      "description": "Noben skin ne sme vplivati na hitrost, vidnost, trke, točke, čas ali generiranje hrane.",
+      "category": "business",
+      "rationale": "Skini so nagrada za napredek in ne mehanika plačljive prednosti.",
+      "consequence": "Igra bi bila nepoštena in lestvica stopenj bi izgubila smisel.",
+      "scope": "spec"
+    },
+    {
+      "id": "gr-unlock-only-by-completion",
+      "description": "Stopnja ali skin se lahko odkleneta izključno prek ProgressionService.ApplyLevelCompleted; prepovedani so skriti kodi, debug ukazi in neposredno pisanje v profil.",
+      "category": "business",
+      "rationale": "Napredek mora odražati dejansko reševanje stopenj.",
+      "consequence": "Odklepanje bi bilo mogoče zaobiti in nagrada bi izgubila vrednost.",
+      "scope": "spec"
+    },
+    {
+      "id": "gr-atomic-save",
+      "description": "Shranjevanje profila mora biti atomsko in odporno na poškodbe; obstoječi profil se ne sme prepisati neposredno.",
+      "category": "operational",
+      "rationale": "Prekinitev med pisanjem ne sme uničiti napredka.",
+      "consequence": "Igralec lahko izgubi vse odklenjene stopnje in skine.",
+      "scope": "spec"
+    },
+    {
+      "id": "gr-exact-catalog",
+      "description": "Katalog mora vsebovati natanko 9 stopenj in natanko 10 skinov z ID-ji in vrednostmi iz blueprintov bp-level-matrix in bp-skin-ladder.",
+      "category": "business",
+      "rationale": "Obseg je dogovorjen in mora ostati stabilen skozi izvedbo.",
+      "consequence": "Dodajanje ali odstranjevanje vsebine brez posodobitve specifikacije poruši lestvico napredka in teste.",
+      "scope": "spec"
+    },
+    {
+      "id": "gr-clean-terminal-exit",
+      "description": "Vsak izhod, napaka ali prekinitev (Ctrl+C) mora obnoviti kursor, barve in terminalski način.",
+      "category": "operational",
+      "rationale": "Pokvarjen terminal je huda uporabniška izkušnja.",
+      "consequence": "Uporabnik po igri dobi neberljiv ali pokvarjen terminal.",
+      "scope": "spec"
+    }
+  ],
+  "sharedPatterns": [
+    {
+      "id": "sp-deterministic-engine",
+      "name": "Deterministični tick",
+      "description": "Vsa pravila igre se izvajajo v GameEngine.Step(GameInput) v dokumentiranem vrstnem redu; rezultat je nov GameSnapshot in seznam GameEvent. Enak vhod + enako stanje + enak seed = enak izhod.",
+      "codeStandards": {
+        "language": "C# 14, nullable enable, file-scoped namespaces, records za nespremenljive modele",
+        "naming": "PascalCase za tipe in člane, camelCase za parametre, angleški identifikatorji, slovenski uporabniški nizi",
+        "errorHandling": "Nepravilni vnosi in trki se vrnejo kot GameEvent/Result, ne kot izjeme; izjeme samo za napake programerja (ArgumentOutOfRangeException ipd.)",
+        "ordering": "Vrstni red v Step: faza nevarnosti -> vnos -> premik igralca (portal/led) -> trki/ujemanje jabolk -> premik stražarjev -> premik Zmaja -> ogenj -> novo jabolko -> inkrement Tick"
+      },
+      "returnTypes": {
+        "step": "GameStepResult",
+        "build": "Result<LevelLayout, LevelValidationError>"
+      },
+      "additionalImports": [
+        "System.Collections.Immutable"
+      ]
+    },
+    {
+      "id": "sp-ui-boundary",
+      "name": "Ločenost jedra in terminala",
+      "description": "Core nikoli ne piše na terminal. Cli prebere GameSnapshot in RenderBuffer ter ju izriše; vnos pretvori v GameInput.",
+      "codeStandards": {
+        "dependencyRule": "Kaca.Cli -> Kaca.Core je edina dovoljena smer sklicevanja; Kaca.Core nima ProjectReference na noben drug projekt."
+      }
+    },
+    {
+      "id": "sp-save-profile",
+      "name": "Profil in atomski JSON",
+      "description": "PlayerProfile je record z immutable množicami; JsonProgressStore serializira z System.Text.Json in piše prek .tmp datoteke ter atomarnega premika. Shema nosi schemaVersion.",
+      "codeStandards": {
+        "serialization": "JsonSerializerOptions z PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true, EnumsAsStrings; neznane lastnosti se ignorirajo, manjkajoče dobijo privzete vrednosti"
+      },
+      "returnTypes": {
+        "load": "Task<ProfileLoadResult>",
+        "save": "Task<Result<Unit>>"
+      }
+    },
+    {
+      "id": "sp-tests",
+      "name": "Testi kot specifikacija",
+      "description": "Vsako pravilo iz req-gameplay, req-special-mechanics, req-progression in req-persistence ima najmanj en xUnit test; mehanike se testirajo na majhnih ročno sestavljenih mrežah z determinističnim seedom.",
+      "codeStandards": {
+        "testNaming": "Metoda_Scenarij_PricakovanoVedenje",
+        "coverage": "Vsaj 85 % vrstic v Kaca.Core"
+      },
+      "commonImports": [
+        "Xunit"
+      ],
+      "returnTypes": {
+        "test": "Task ali void"
+      }
+    }
+  ],
+  "blueprints": [
+    {
+      "id": "bp-architecture",
+      "title": "Arhitektura rešitve",
+      "description": "Trije sloji: čisto jedro, terminalni adapter in shramba profila.",
+      "slug": "arhitektura",
+      "category": "architecture",
+      "format": "mermaid",
+      "coverageType": "all",
+      "version": "1",
+      "order": 0,
+      "tags": [
+        "arhitektura",
+        "pregled"
+      ],
+      "content": "flowchart LR\n  subgraph CLI[\"Kaca.Cli (adapter)\"]\n    Input[\"ConsoleInputSource\"]\n    Loop[\"GameLoop\"]\n    Menu[\"MenuController\"]\n    Renderer[\"AnsiRenderer\"]\n    Store[\"JsonProgressStore\"]\n  end\n  subgraph Core[\"Kaca.Core (pravila, brez UI)\"]\n    Engine[\"GameEngine\"]\n    Catalog[\"LevelCatalog + LevelBuilder\"]\n    Mechanics[\"Mehanike stopenj\"]\n    Skins[\"SkinCatalog\"]\n    Progress[\"ProgressionService\"]\n    Buffer[\"RenderBuffer\"]\n  end\n  Input --> Loop\n  Menu --> Loop\n  Loop --> Engine\n  Loop --> Progress\n  Engine --> Catalog\n  Engine --> Mechanics\n  Engine --> Buffer\n  Skins --> Buffer\n  Loop --> Buffer\n  Buffer --> Renderer\n  Progress --> Store\n  Renderer -. \"bere profil\" .-> Menu"
+    },
+    {
+      "id": "bp-state-machine",
+      "title": "Stanja uporabniškega vmesnika",
+      "description": "Prehodi med meniji, igro, pavzo in zaključnimi zasloni.",
+      "slug": "stanja-vmesnika",
+      "category": "state",
+      "format": "mermaid",
+      "coverageType": "all",
+      "version": "1",
+      "order": 1,
+      "tags": [
+        "ui",
+        "stanja"
+      ],
+      "content": "stateDiagram-v2\n  [*] --> MainMenu\n  MainMenu --> LevelSelect : Stopnje\n  MainMenu --> SkinSelect : Skini\n  MainMenu --> HowToPlay : Kako igrati\n  MainMenu --> ConfirmReset : Ponastavi napredek\n  ConfirmReset --> MainMenu : Prekliči\n  ConfirmReset --> MainMenu : Potrdi (nov profil)\n  MainMenu --> [*] : Izhod\n  LevelSelect --> Playing : Enter na odklenjeni stopnji\n  LevelSelect --> MainMenu : Esc\n  SkinSelect --> MainMenu : izbran odklenjen skin / Esc\n  HowToPlay --> MainMenu : Esc\n  Playing --> Paused : P\n  Paused --> Playing : P\n  Paused --> Playing : R (ponovni zagon)\n  Paused --> MainMenu : Esc\n  Playing --> GameOver : trk ali nevarnost\n  Playing --> LevelComplete : pojedeno zadnje jabolko\n  GameOver --> Playing : R\n  GameOver --> MainMenu : Esc\n  LevelComplete --> Playing : Naprej (če je odklenjena naslednja)\n  LevelComplete --> Playing : R\n  LevelComplete --> MainMenu : Esc\n  LevelComplete --> FinalEnding : stopnja 9 prvič dokončana\n  FinalEnding --> MainMenu : Esc\n"
+    },
+    {
+      "id": "bp-level-matrix",
+      "title": "Matrika stopenj in normativna pravila",
+      "description": "Konfiguracija vseh 9 stopenj, vrstni red ticka, posebne mehanike in zemljevid stopnje 8.",
+      "slug": "matrika-stopenj",
+      "category": "glossary",
+      "format": "markdown",
+      "coverageType": "all",
+      "version": "1",
+      "order": 2,
+      "tags": [
+        "stopnje",
+        "mehanike",
+        "normativno"
+      ],
+      "content": "# Matrika stopenj in skupna pravila\n\nTa blueprint je normativen skupaj s `LevelCatalog`. Ob neskladju med kodo in tem dokumentom\nvelja ta dokument, dokler se ne posodobi specifikacije.\n\n## Skupna pravila\n\n- Koordinate so 0-indeksirane, `(0,0)` je zgornje levo polje; `x` narašča desno, `y` navzdol.\n- Začetna kača ima dolžino 3: glava `(W/2, H/2)`, telo `(W/2 - 1, H/2)` in rep `(W/2 - 2, H/2)`;\n  začetna smer je desno. Območje 5 × 5 s središčem v glavi je na začetku brez blokad in nevarnosti.\n- `Tick` je 0 pred prvim korakom. Vsak `Step` ga najprej poveča za 1, nato obdela pravila.\n- Vrstni red v `GameEngine.Step(input)`: (1) izračun faze nevarnosti iz novega `Tick`;\n  (2) uveljavitev vnosa smeri (zavrnitev 180° obrata, največ 2 ukaza v čakalni vrsti);\n  (3) premik igralca, vključno s portalom in morebitnim drugim korakom na ledu;\n  (4) trki igralca in morebitna smrt; (5) ujemanje zadnjega potrebnega jabolka -> takojšnja\n  dokončanost brez nadaljnjih korakov tega ticka; (6) premik stražarjev; (7) premik Zmaja;\n  (8) ogenj (smrt, če je katerikoli segment kače na polju odprtine v izbruhu); (9) morebitno\n  novo jabolko; (10) izdaja dogodkov in novega `GameSnapshot`.\n- Jabolko da `10 × N` točk, kjer je `N` zaporedna številka stopnje. Dokončanje stopnje doda\n  bonus `50 × N` točk. Najboljši rezultat se hrani za vsako stopnjo posebej.\n- Premik v polje, ki ga rep zapušča v istem koraku, je dovoljen, če kača ne raste; sicer je trk.\n- Novo jabolko se izbere enakomerno naključno med veljavnimi polji s semenom `GameConfig.Seed`.\n  Veljavno polje ni: segment kače, zid/skala, portal, odprtina, polje patrulje stražarja,\n  trenutni segment Zmaja ali polje z drugim jabolkom. Pri prvem jabolku stopnje je izključeno\n  tudi začetno območje 5 × 5; če je mogoče, je jabolko vsaj 3 polja (Manhattan) od glave.\n- Statična postavitev stopnje je fiksna (`layoutSeed = 1000 + N`) in enaka med ponovitvami;\n  naključna je le lega jabolk. Stopnja 8 uporablja fiksni zemljevid spodaj.\n- Vse stopnje morajo prestati `LevelValidator`: natanko eno glavo in ujemanje števila blokad,\n  proste poti od začetne glave do vseh ne-blokiranih polj, prosto začetno območje, najmanj 20\n  veljavnih polj za jabolko in nobenega prekrivanja posebnih polj z blokadami ali začetkom.\n- `Jabolko` je na začetku in po vsakem ujetem jabolku natanko eno. Če ga Zmaj ukrade, se prav\n  tako takoj pojavi novo.\n\n## Pregledna tabela\n\n| # | Stopnja | Mreža | Hitrost | Jabolka | Robovi | Blokade | Mehanika |\n|---|---------|-------|---------|---------|--------|---------|----------|\n| 1 | Mladi travnik | 10×10 | 4 Hz | 5 | ovije | 0 | Brez ovir; robovi ovijejo |\n| 2 | Sadovnjak | 12×12 | 5 Hz | 7 | ovije | 4 | 4 skale; robovi ovijejo |\n| 3 | Kameniti most | 14×14 | 6 Hz | 9 | trdi | 8 | 8 skal; trdi robovi |\n| 4 | Vrtinci | 14×14 | 7 Hz | 10 | trdi | 8 | 8 skal; 2 para portalov |\n| 5 | Nočni gozd | 16×16 | 8 Hz | 11 | trdi | 10 | 10 skal; megla (Manhattan ≤ 4) |\n| 6 | Ledena trdnjava | 16×16 | 9 Hz | 12 | trdi | 10 | 10 skal; 20 ledenih plošč (5 blokov 2×2) |\n| 7 | Ognjeni rudnik | 18×18 | 10 Hz | 13 | trdi | 12 | 12 skal; 3 ognjene odprtine (cikel 24 tickov) |\n| 8 | Kraljevi labirint | 18×18 | 11 Hz | 14 | trdi | 24 | 24 zidov labirinta; 2 stražarja na 10-poljskih zankah |\n| 9 | Zmajev prestol | 20×20 | 12 Hz | 16 | trdi | 20 | 20 skal; 2 para portalov; 3 ognjene odprtine; Zmaj (dolžina 4, vsak 2. tick) |\n\nSkupaj je v vseh stopnjah 97 jabolk. Hitrost narašča linearno s korakom 1 Hz (4–12 Hz), velikost\nmreže pa po parih: 10, 12, 14, 14, 16, 16, 18, 18, 20 polj na stranico.\n\n## Podrobnosti po stopnjah\n\n### Stopnja 1: Mladi travnik (`level-1`)\n\n- **Prizor:** Prvi koraki med jabolki.\n- **Mreža:** 10 × 10 polj; **hitrost:** 4 Hz (Tick traja 250 ms); **jabolka za zmago:** 5.\n- **Robovi:** robovi ovijejo (prehod čez rob se preslika na nasprotno stran; kača ne umre ob robu).\n- **Blokade:** 0 (<abbr title=\"skale oziroma zidovi\">polj</abbr>); **mehanike:** Brez ovir; robovi ovijejo.\n- **Odklep:** prvo dokončanje te stopnje odklene stopnjo 2 in skin **Bakrena**.\n\n### Stopnja 2: Sadovnjak (`level-2`)\n\n- **Prizor:** Prve skale med sadjem.\n- **Mreža:** 12 × 12 polj; **hitrost:** 5 Hz (Tick traja 200 ms); **jabolka za zmago:** 7.\n- **Robovi:** robovi ovijejo (prehod čez rob se preslika na nasprotno stran; kača ne umre ob robu).\n- **Blokade:** 4 (<abbr title=\"skale oziroma zidovi\">polj</abbr>); **mehanike:** 4 skale; robovi ovijejo.\n- **Odklep:** prvo dokončanje te stopnje odklene stopnjo 3 in skin **Srebrna**.\n\n### Stopnja 3: Kameniti most (`level-3`)\n\n- **Prizor:** Stene so zdaj smrtno resne.\n- **Mreža:** 14 × 14 polj; **hitrost:** 6 Hz (Tick traja 166.7 ms); **jabolka za zmago:** 9.\n- **Robovi:** trdi robovi (vsak poskus prehoda čez rob pomeni trk in smrt).\n- **Blokade:** 8 (<abbr title=\"skale oziroma zidovi\">polj</abbr>); **mehanike:** 8 skal; trdi robovi.\n- **Odklep:** prvo dokončanje te stopnje odklene stopnjo 4 in skin **Zlata**.\n\n### Stopnja 4: Vrtinci (`level-4`)\n\n- **Prizor:** Dva para portalov.\n- **Mreža:** 14 × 14 polj; **hitrost:** 7 Hz (Tick traja 142.9 ms); **jabolka za zmago:** 10.\n- **Robovi:** trdi robovi (vsak poskus prehoda čez rob pomeni trk in smrt).\n- **Blokade:** 8 (<abbr title=\"skale oziroma zidovi\">polj</abbr>); **mehanike:** 8 skal; 2 para portalov.\n- **Odklep:** prvo dokončanje te stopnje odklene stopnjo 5 in skin **Smaragdna**.\n\n### Stopnja 5: Nočni gozd (`level-5`)\n\n- **Prizor:** Vidiš le 4 polja naokoli.\n- **Mreža:** 16 × 16 polj; **hitrost:** 8 Hz (Tick traja 125 ms); **jabolka za zmago:** 11.\n- **Robovi:** trdi robovi (vsak poskus prehoda čez rob pomeni trk in smrt).\n- **Blokade:** 10 (<abbr title=\"skale oziroma zidovi\">polj</abbr>); **mehanike:** 10 skal; megla (Manhattan ≤ 4).\n- **Odklep:** prvo dokončanje te stopnje odklene stopnjo 6 in skin **Safirna**.\n\n### Stopnja 6: Ledena trdnjava (`level-6`)\n\n- **Prizor:** Na ledu zdrsneš še eno polje.\n- **Mreža:** 16 × 16 polj; **hitrost:** 9 Hz (Tick traja 111.1 ms); **jabolka za zmago:** 12.\n- **Robovi:** trdi robovi (vsak poskus prehoda čez rob pomeni trk in smrt).\n- **Blokade:** 10 (<abbr title=\"skale oziroma zidovi\">polj</abbr>); **mehanike:** 10 skal; 20 ledenih plošč (5 blokov 2×2).\n- **Odklep:** prvo dokončanje te stopnje odklene stopnjo 7 in skin **Rubinska**.\n\n### Stopnja 7: Ognjeni rudnik (`level-7`)\n\n- **Prizor:** Plameni udarijo v ritmu.\n- **Mreža:** 18 × 18 polj; **hitrost:** 10 Hz (Tick traja 100 ms); **jabolka za zmago:** 13.\n- **Robovi:** trdi robovi (vsak poskus prehoda čez rob pomeni trk in smrt).\n- **Blokade:** 12 (<abbr title=\"skale oziroma zidovi\">polj</abbr>); **mehanike:** 12 skal; 3 ognjene odprtine (cikel 24 tickov).\n- **Odklep:** prvo dokončanje te stopnje odklene stopnjo 8 in skin **Kraljevska**.\n\n### Stopnja 8: Kraljevi labirint (`level-8`)\n\n- **Prizor:** Labirint in dva stražarja.\n- **Mreža:** 18 × 18 polj; **hitrost:** 11 Hz (Tick traja 90.91 ms); **jabolka za zmago:** 14.\n- **Robovi:** trdi robovi (vsak poskus prehoda čez rob pomeni trk in smrt).\n- **Blokade:** 24 (<abbr title=\"skale oziroma zidovi\">polj</abbr>); **mehanike:** 24 zidov labirinta; 2 stražarja na 10-poljskih zankah.\n- **Odklep:** prvo dokončanje te stopnje odklene stopnjo 9 in skin **Cesarska**.\n\n### Stopnja 9: Zmajev prestol (`level-9`)\n\n- **Prizor:** Finalni obračun z Zmajem.\n- **Mreža:** 20 × 20 polj; **hitrost:** 12 Hz (Tick traja 83.33 ms); **jabolka za zmago:** 16.\n- **Robovi:** trdi robovi (vsak poskus prehoda čez rob pomeni trk in smrt).\n- **Blokade:** 20 (<abbr title=\"skale oziroma zidovi\">polj</abbr>); **mehanike:** 20 skal; 2 para portalov; 3 ognjene odprtine; Zmaj (dolžina 4, vsak 2. tick).\n- **Odklep:** prvo dokončanje te stopnje odklene stopnjo — (končni zaključek) in skin **Carska**.\n\n## Posebne mehanike (normativno)\n\n### Portali (stopnji 4 in 9)\n\n- Vstopni podatki: 2 para portalov (A in B); vsak par sestavljata dve različni polji znotraj mreže,\n  zunaj začetnega območja. Portali so vedno prosta polja in nikoli ne vsebujejo skale, ledu,\n  odprtine, jabolk ali Zmaja.\n- Ko se glava po enem koraku znajde na polju portala, se v istem koraku premakne na partnersko\n  polje istega para. Portal se v tem koraku ne sproži ponovno, tudi če je partnersko polje portal.\n- Če je partnersko polje zasedeno s segmentom kače (razen z repom, ki se v tem koraku umika in\n  kača ne raste), je to trk in kača umre. Po izstopu iz portala se v naslednjem ticku premik\n  nadaljuje normalno v trenutni smeri; med mirovanjem na partnerskem portalu je dovoljen zavoj.\n- Telo, ki sledi glavi, se premika po običajnih korakih in se ne teleportira; portal je le učinek\n  na glavo. Trk z lastnim telesom na partnerskem polju se preveri po premiku.\n- Izris: `A` oziroma `B` za oba konca para (v Unicode načinu `◈` z barvo para); para se ločita\n  po črki in barvi.\n\n### Megla (stopnja 5)\n\n- Vidno območje so vsa polja z Manhattan razdaljo `|dx| + |dy| ≤ 4` od glave.\n- Polja zunaj vidnega območja ne kažejo dinamičnih vsebin (jabolko, kača, učinki skina).\n- Statična terra (skale in robovi) se ob vsakem premiku glave zabeleži v `seenStatic`, če je\n  znotraj vidnega območja. Že videna statična terra je zunaj vidnega območja prikazana zatemnjeno\n  (npr. `#` v temno sivi), nevidena pa je prazna.\n- `RenderBuffer` mora za vsako celico vsebovati zastavico `Visibility` (Lit, Remembered, Hidden),\n  da lahko renderer pravilno zatemni vsebino. Megla ne vpliva na trke ali logiko.\n\n### Led (stopnja 6)\n\n- Ledeni bloki: pet blokov 2 × 2 (skupaj 20 polj), postavljenih deterministično zunaj začetnega\n  območja in brez prekrivanja s skalami. Led je lastnost polja, ne blokada; jabolko je lahko na\n  ledu.\n- Če se tick začne z glavo na ledenem polju, kača v tem ticku izvede dva zaporedna eno-poljska\n  koraka v izbrani smeri. Vnos velja za oba koraka; med njima ni novega vnosa.\n- Vsak korak posebej uporabi običajna pravila premika, rasti in trkov. Če prvi korak poje zadnje\n  potrebno jabolko, se stopnja dokonča takoj in drugi korak se ne izvede. Če prvi korak poje\n  jabolko, ki še ni zadnje, kača naraste in drugi korak uporabi novo dolžino.\n- Če je drugi korak onemogočen (rob, skala, lastno telo), kača umre na drugem koraku; prvi\n  korak je viden v končnem stanju.\n\n### Ognjene odprtine (stopnji 7 in 9)\n\n- Tri odprtine so fiksna prosta polja zunaj začetnega območja; jabolko se nikoli ne postavi nanje.\n- Faza je `phase = Tick mod 24` (po inkrementu ticka):\n  - `0–13`: mirno (varno, znak `·` oziroma `v` v ASCII);\n  - `14–18`: opozorilo (varno, znak `!` jantarno);\n  - `19–21`: izbruh (smrtonosno, znak `▲` rdeče oziroma `^` v ASCII);\n  - `22–23`: ohlajanje (varno, znak `·` temno sivo).\n- Če po vseh premikih tega ticka katerikoli segment kače (glava ali telo) zaseda polje odprtine\n  v fazi izbruha, je poskus izgubljen. Kača lahko mirno čaka na odprtini med mirnimi fazami,\n  vendar mora polje zapustiti pred fazo 19.\n- HUD prikazuje `Do izbruha: n tickov` za naslednjo fazo 19; če je faza 19–21, prikaže `IZBRUH!`.\n\n### Stražarja (stopnja 8)\n\n- Stražarja se gibljeta po dveh fiksnih zankah dolžine 10 (perimeter pravokotnika 4 × 3):\n  - A: `(2,2) → (3,2) → (4,2) → (5,2) → (5,3) → (5,4) → (4,4) → (3,4) → (2,4) → (2,3) → (2,2)`;\n  - B: `(12,13) → (13,13) → (14,13) → (15,13) → (15,14) → (15,15) → (14,15) → (13,15) → (12,15) → (12,14) → (12,13)`.\n- Vsi členi zank so prosta polja; nanje se ne postavljajo skale, zidovi, jabolka ali začetna kača.\n- Milost: dokler je `Tick ≤ 2 × Speed` (za stopnjo 8: `Tick ≤ 22`), stražarja mirujeta na prvem\n  polju zanke. Nato se vsak lihi tick (`Tick mod 2 == 1`) premakneta za eno mesto naprej po zanki;\n  prvi premik je pri `Tick = 23`, nato 25, 27, ...\n- Po premiku igralca se preveri trk z glavo kače; nato se premakneta stražarja in po njunem\n  premiku se preveri trk kateregakoli segmenta kače s stražarjem. Vsak tak dotik pomeni smrt.\n- Stražarja se ne ustavita in ne spreminjata smeri; izrisana sta z `◆` oziroma `G` v ASCII.\n\n### Zmaj (stopnja 9)\n\n- Zmaj je entiteta dolžine 4, ločena od kače igralca. Začetni segmenti so glava `(W-4, H-2)`,\n  nato `(W-3, H-2)`, `(W-2, H-2)`, rep `(W-1, H-2)`; začetna smer je levo. Ta polja so rezervirana\n  pred postavitvijo skal, portalov in odprtin ter izključena iz začetnega prostora za jabolka.\n- Milost: dokler je `Tick ≤ Speed` (za stopnjo 9: `Tick ≤ 12`), Zmaj miruje. Nato se premakne na\n  vsak sodi tick (`Tick mod 2 == 0`), prvič pri `Tick = 14`, nato 16, 18, ...\n- Ob premiku Zmaj poišče najkrajšo pot od svoje glave do trenutnega jabolka z BFS prek polj, ki\n  niso: zunaj mreže, skala/zid, portal, odprtina, segmenti kače igralca ali lastni segmenti\n  razen lastnega repa (rep se v tem koraku umakne). Sosedi se obravnavajo v vrstnem redu\n  gor, desno, dol, levo; izbere prvega soseda, ki leži na najkrajši poti. Če poti ni, Zmaj miruje.\n- Glava se premakne na izbrano polje, telo pa ji sledi (rep se skrajša); dolžina ostane 4.\n- Če je ciljno polje jabolko, ga Zmaj ukrade: igralec ne dobi točk, jabolko pa se takoj preseli\n  na novo veljavno polje (tudi če je to edino jabolko).\n- Če se po premiku glave ali telesa Zmaja ta prekriva s katerimkoli segmentom kače igralca, kača\n  umre. Prav tako umre, če njena glava po lastnem premiku zasede polje, ki ga Zmaj zaseda.\n- Izris: glava `D` (ognjeno rdeča), telo `d`; zaradi dvoumne širine znakov se v obeh načinih\n  uporabljata črki `D` in `d`.\n\n## Fiksni zemljevid stopnje 8 (`MazeTemplates.Level8`)\n\n18 vrstic po 18 znakov, `#` je zid (24 polj), `.` je prosto polje. Glava kače je pri `(9,9)`,\ntelo pri `(8,9)` in `(7,9)`. Zanki stražarjev A in B sta v celoti proste (zgornji levi in spodnji\ndesni del zemljevida); preveri se tudi povezanost vseh 300 prostih polj.\n\n```text\n..................\n..................\n..........##......\n.........##.......\n.........##.......\n..................\n...........##.....\n..................\n..................\n............#.....\n............#..##.\n..................\n..##..............\n...........#......\n...........#......\n..........##......\n........#.....#...\n.##.....#.....#...\n```"
+    },
+    {
+      "id": "bp-skin-ladder",
+      "title": "Lestvica skinov in vizualni učinki",
+      "description": "Deset skinov od Zelene do Carske z barvami, glifi, učinki in ASCII nadomestki.",
+      "slug": "lestvica-skinov",
+      "category": "design_system",
+      "format": "markdown",
+      "coverageType": "all",
+      "version": "1",
+      "order": 3,
+      "tags": [
+        "skini",
+        "izris",
+        "normativno"
+      ],
+      "content": "# Lestvica skinov\n\nDeset skinov je razvrščenih po nivoju 0–9. Nivo 0 (`Zelena`) je na voljo od začetka, nivo `N`\n(1–9) pa se odklene z **prvim dokončanjem stopnje N**. Vsak skin ima v `SkinDefinition` polja:\n`Id`, `Tier`, `Name`, `UnlockLevel`, `Palette` (`Head`, `Body`, `BodyAlt`, `Accent`, po potrebi\n`Aurora`), `HeadGlyph`, `BodyGlyph` in `Effect`. Vsi skini so kozmetični.\n\n| Nivo | Skin | Odklenjen z | Glava | Telo | Barve (glava / telo → rep / poudarek) | Učinek |\n|------|------|-------------|-------|------|----------------------------------------|--------|\n| 0 | **Zelena** | takoj (začetni) | `●` | `○` | `#4ADE80` / `#22C55E` → `#15803D` / `#BBF7D0` | brez |\n| 1 | **Bakrena** | dokončana stopnja 1 | `◆` | `◇` | `#E8A06A` / `#C8753F` → `#8B4A24` / `#FFD8B0` | lesk |\n| 2 | **Srebrna** | dokončana stopnja 2 | `✦` | `○` | `#F1F5F9` / `#CBD5E1` → `#8492A6` / `#FFFFFF` | bleščica |\n| 3 | **Zlata** | dokončana stopnja 3 | `★` | `●` | `#FFD447` / `#F5B700` → `#A66A00` / `#FFF3B0` | lesk |\n| 4 | **Smaragdna** | dokončana stopnja 4 | `❖` | `◆` | `#34D399` / `#10B981` → `#065F46` / `#A7F3D0` | bleščica |\n| 5 | **Safirna** | dokončana stopnja 5 | `✧` | `○` | `#60A5FA` / `#3B82F6` → `#1E3A8A` / `#BFDBFE` | utrip |\n| 6 | **Rubinska** | dokončana stopnja 6 | `♥` | `●` | `#FB7185` / `#EF4444` → `#7F1D1D` / `#FECDD3` | iskre |\n| 7 | **Kraljevska** | dokončana stopnja 7 | `♛` | `●` | `#C084FC` / `#8B5CF6` → `#4C1D95` / `#FFD447` | krona |\n| 8 | **Cesarska** | dokončana stopnja 8 | `♚` | `◆` | `#FFD447` / `#DC2626` → `#7F1D1D` / `#FFFBEB` | hermelin |\n| 9 | **Carska** | dokončana stopnja 9 | `✹` | `●` | `#FFFFFF` / `#FFD447` → `#7C3AED` / `#7DF9FF` | avrora |\n\n## Pomen barv in učinkov\n\n- `Head` je barva glave, `Body` barva prvega segmenta telesa, `BodyAlt` barva repa; telo se\n  linearno preliva od `Body` do `BodyAlt` glede na oddaljenost od glave. `Accent` je poudarek\n  za učinke in oznake.\n- `none`: enotna paleta brez učinka.\n- `sheen` (lesk): vsak tretji segment telesa (šteto od glave) je obarvan z `Accent`.\n- `glint` (bleščica): vsak četrti segment telesa je obarvan z `Accent`; glava ima svetlejši rob,\n  če ga terminal podpira (sicer samo barva).\n- `pulse` (utrip): svetlost telesa se periodično spreminja s časom (`sin(Tick / 4)`), brez\n  vpliva na igro; v 256-barvnem načinu se uporabi najbližji približek.\n- `sparkle` (iskre): ob vsakem premiku se na polju, ki ga je zapustil rep, za 2 ticka izriše\n  zvezdica `✦` v `Accent` barvi (čisto vizualni učinek v `RenderBuffer`).\n- `crown` (krona): glava je vedno v `Accent` barvi, vsak četrti segment telesa pa je zlat;\n  ob občasnih tickih se glava rahlo poudari (brez utripanja celotnega zaslona).\n- `ermine` (hermelin): vsak tretji segment telesa je obarvan z `Accent` (ivory), glava pa je\n  zlata; učinek ne sme postati bel na belem ozadju brez temnega ozadja plošče.\n- `aurora` (avrora): telo uporablja ciklični gradient iz barv `#FF4D6D, #FF9F1C, #FFD447, #2EE6A6, #4DA6FF, #9B5CFF` po\n  segmentih, ki se s časom počasi premika; glava je bela z zlatim poudarkom, rep pušča iskre\n  kot pri `sparkle`, HUD in predogled pa uporabljata isto paleto.\n- Barvni načini: truecolor (24-bit) uporabi hex vrednosti neposredno; 256-barvni terminal\n  zaokroži na najbližjo barvo xterm; 16-barvni terminal uporabi najbližjo od 16 osnovnih barv.\n  Če barve niso podprte, se izpišejo samo glifi.\n- ASCII način (`--ascii` ali `KACA_ASCII=1`): vsi skini uporabljajo glavo `@` in telo `o`;\n  barve in učinki (razen zvezdic, ki postanejo `*`) se ohranijo, če jih terminal podpira."
+    },
+    {
+      "id": "bp-data-model",
+      "title": "Model podatkov",
+      "description": "Glavni tipi v Kaca.Core in njihove povezave.",
+      "slug": "model-podatkov",
+      "category": "erd",
+      "format": "mermaid",
+      "coverageType": "all",
+      "version": "1",
+      "order": 4,
+      "tags": [
+        "model",
+        "tipi"
+      ],
+      "content": "classDiagram\n    class PlayerProfile {\n      +int SchemaVersion\n      +ImmutableHashSet~int~ CompletedLevels\n      +ImmutableDictionary~int,int~ BestScores\n      +ImmutableHashSet~int~ UnlockedLevels\n      +ImmutableHashSet~string~ UnlockedSkins\n      +string SelectedSkinId\n      +DateTimeOffset UpdatedAtUtc\n    }\n    class ProgressionService {\n      +PlayerProfile CreateNew()\n      +ProgressionResult ApplyLevelCompleted(PlayerProfile, int level, int score)\n      +SkinSelectResult SelectSkin(PlayerProfile, string skinId)\n      +PlayerProfile Reset(PlayerProfile)\n    }\n    class LevelDefinition {\n      +int Number\n      +string Id\n      +string Name\n      +int Width\n      +int Height\n      +int SpeedHz\n      +int ApplesToWin\n      +EdgeBehavior Edge\n      +MechanicSet Mechanics\n      +int LayoutSeed\n    }\n    class LevelLayout {\n      +ImmutableHashSet~Position~ Rocks\n      +ImmutableArray~PortalPair~ Portals\n      +ImmutableHashSet~Position~ IceTiles\n      +ImmutableHashSet~Position~ Vents\n      +ImmutableArray~GuardLoop~ GuardLoops\n      +ImmutableArray~Position~ DragonStart\n      +ImmutableHashSet~Position~ FoodBlocked\n    }\n    class SkinDefinition {\n      +string Id\n      +int Tier\n      +string Name\n      +int? UnlockLevel\n      +SkinPalette Palette\n      +string HeadGlyph\n      +string BodyGlyph\n      +SkinEffect Effect\n    }\n    class GameEngine {\n      +GameSnapshot Snapshot\n      +GameStepResult Step(GameInput input)\n      +GameSnapshot Reset()\n    }\n    class GameSnapshot {\n      +int Tick\n      +int LevelNumber\n      +GamePhase Phase\n      +ImmutableArray~Position~ Snake\n      +Position Head\n      +Position? Apple\n      +int ApplesEaten\n      +int Score\n      +ImmutableArray~GuardState~ Guards\n      +DragonState Dragon\n      +LevelLayout Layout\n    }\n    class IProgressStore {\n      <<interface>>\n      +LoadAsync() Task~ProfileLoadResult~\n      +SaveAsync(PlayerProfile) Task~Result~\n    }\n    PlayerProfile \"1\" --> \"1\" ProgressionService : manipulated by\n    ProgressionService ..> LevelDefinition : unlocks levels\n    ProgressionService ..> SkinDefinition : unlocks skins\n    LevelDefinition \"1\" --> \"1\" LevelLayout : built into\n    GameEngine \"1\" *-- \"1\" GameSnapshot : exposes\n    GameSnapshot --> LevelLayout : references\n    ProgressionService --> IProgressStore : persists via"
+    },
+    {
+      "id": "bp-adr-terminal",
+      "title": "ADR-001: .NET 10 konzola z determinističnim jedrom",
+      "description": "Zakaj .NET 10, ANSI izris, deterministični engine in lokalni JSON profil.",
+      "slug": "adr-001-terminal",
+      "category": "adr",
+      "format": "markdown",
+      "coverageType": "all",
+      "version": "1",
+      "order": 5,
+      "tags": [
+        "adr",
+        "arhitektura"
+      ],
+      "content": "# ADR-001: .NET 10 konzolna igra z determinističnim jedrom in ANSI izrisom\n\n- **Status:** predlagano\n- **Datum:** 2026-12-29\n- **Odločevalci:** avtor predloga in izvajalec\n\n## Kontekst\n\nPredlog mora biti izvedljiv v C# brez grafičnega pogona, teči v navadnem terminalu in omogočati\nzanesljivo avtomatizirano preverjanje pravil. Igra ima 9 stopenj s posebnimi mehanikami in\nvizualne skine, zato morata biti logika in izris ostro ločena. Ekipa nima zagotovljenega\nstrežnika ali oblačne storitve, zato mora biti vse lokalno in brezplačno.\n\n## Odločitev\n\n1. Ciljamo **.NET 10 (LTS) in C# 14** ter rešitev razdelimo na `Kaca.Core` (pravila, brez UI),\n   `Kaca.Cli` (terminal, vnos, shranjevanje) in `Kaca.Core.Tests` (xUnit).\n2. Igralna mreža se izriše z **ANSI escape sekvencami** iz `RenderBuffer`; brez zunanjega UI\n   ogrodja. Podprti so truecolor, 256-barvni, 16-barvni in ASCII način.\n3. Vsa pravila tečejo skozi **deterministični `GameEngine.Step`**, ki prejema urejen vnos in\n   vrača nespremenljiv `GameSnapshot` z dogodki. Čas in naključje sta injicirana.\n4. Napredek se hrani v **lokalnem JSON profilu** (`System.Text.Json`) z atomskim zapisom in\n   varnim ravnanjem s poškodovano datoteko.\n5. Kakovost se preverja z xUnit testi (cilj ≥ 85 % pokritosti `Kaca.Core`) in GitHub Actions.\n\n## Posledice\n\n- **Pozitivne:** ni runtime odvisnosti, hitri buildi, deluje prek SSH, jedro je v celoti testno,\n  skine je mogoče dosledno izrisati v vseh terminalih, izvajalec lahko razvija brez plačil.\n- **Negativne:** terminalski izris zahteva skrb za širino znakov, barvne zmožnosti in obnovitev\n  terminala ob napaki; zvoka in gladke animacije ni; primerna je le za tipkovnico.\n- **Sprejeti kompromisi:** enobarvna igra za enega igralca, slovenski vmesnik, brez spletnega\n  lestvice in brez trgovine s skini.\n\n## Alternativne možnosti\n\n| Možnost | Zakaj zavrnjena |\n|---------|-----------------|\n| MonoGame / Raylib | Težke odvisnosti, grafično okolje, nesmiselno za terminalni predlog. |\n| Spletna igra (Blazor/JS) | Zahteva strežnik ali brskalnik, oddalji se od cilja C# konzole. |\n| Python/Pygame | Ni C#, dodatne odvisnosti in drugačna zgodba o kakovosti. |\n| En sam projekt brez ločenega jedra | Testiranje pravil bi bilo prepleteno s terminalom in krhko. |"
+    }
+  ],
+  "epics": [
+    {
+      "id": "ep-foundation",
+      "specificationId": "spec-kaca",
+      "title": "Temelji rešitve in deterministično jedro",
+      "description": "Vzpostavi .NET 10 rešitev, domenske tipe in osnovni GameEngine z determinističnim krogom igre.",
+      "objective": "Rešitev se builda, vsi osnovni tipi obstajajo, kača pa se pravilno premika, jé jabolka, trka in dokončuje stopnjo v enotskih testih.",
+      "order": 0,
+      "category": "foundation",
+      "estimatedMinutes": 285,
+      "scope": {
+        "inScope": [
+          "Struktura rešitve in projekti",
+          "Domenski model in vmesniki",
+          "Osnovni GameEngine in CollisionRules"
+        ],
+        "outOfScope": [
+          "Mehanike stopenj 4–9",
+          "Skini in napredek",
+          "Terminalni vmesnik"
+        ]
+      },
+      "requirementsCovered": [
+        "req-gameplay",
+        "req-platform"
+      ],
+      "goalsCovered": [
+        "goal-quality",
+        "goal-csharp"
+      ],
+      "validationCommands": [
+        "dotnet build Kaca.sln",
+        "dotnet test Kaca.sln"
+      ],
+      "tickets": [
+        {
+          "id": "tkt-solution-scaffold",
+          "epicId": "ep-foundation",
+          "ticketNumber": 1,
+          "title": "Vzpostavi rešitev .NET 10 s tremi projekti",
+          "description": "Ustvari Kaca.sln z knjižnico Kaca.Core (net10.0), konzolno aplikacijo Kaca.Cli (net10.0, sklic na Core) in testnim projektom Kaca.Tests (xUnit, sklica na Core in Cli). Skupne nastavitve prevajanja naj bodo v Directory.Build.props. Runtime projekta ne smeta imeti nobenih PackageReference.",
+          "ticketType": "implementation",
+          "complexity": "medium",
+          "estimatedMinutes": 45,
+          "order": 0,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-scaffold-build",
+              "given": "izvorno drevo vsebuje Kaca.sln in tri projekte",
+              "when": "izvede se dotnet build Kaca.sln",
+              "then": "build uspe z 0 opozorili in 0 napakami",
+              "order": 1
+            },
+            {
+              "id": "ac-scaffold-refs",
+              "given": "projekti so ustvarjeni",
+              "when": "pregledajo se ProjectReference in PackageReference",
+              "then": "Cli sklicuje Core, Kaca.Tests sklicuje Core in Cli; Core in Cli nimata nobenega PackageReference, Kaca.Tests pa le xunit, xunit.runner.visualstudio in coverlet.collector",
+              "order": 2
+            },
+            {
+              "id": "ac-scaffold-props",
+              "given": "prevajanje projekta Kaca.Core",
+              "when": "test prebere AssemblyName in ciljno okolje",
+              "then": "ciljno okolje je net10.0, Nullable je enable, ImplicitUsings je enable, LangVersion je 14 in TreatWarningsAsErrors je true",
+              "order": 3
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Ustvari Kaca.sln ter projekte src/Kaca.Core, src/Kaca.Cli in tests/Kaca.Tests z ukazi dotnet new.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "Dodaj sklice: Kaca.Cli -> Kaca.Core ter Kaca.Tests -> Kaca.Core in Kaca.Cli.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "V Directory.Build.props nastavi Nullable=enable, ImplicitUsings=enable, LangVersion=14, TreatWarningsAsErrors=true in Deterministic=true.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "V Kaca.Tests obdrži le xUnit testne pakete; izklopi privzeti Program.cs oziroma UnitTest1.cs in pripravi prazen testni razred.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Zaženi dotnet build Kaca.sln in dotnet test Kaca.sln ter popravi morebitna opozorila.",
+              "order": 5
+            }
+          ],
+          "filesToBeCreated": [
+            "Kaca.sln",
+            "Directory.Build.props",
+            "src/Kaca.Core/Kaca.Core.csproj",
+            "src/Kaca.Cli/Kaca.Cli.csproj",
+            "tests/Kaca.Tests/Kaca.Tests.csproj"
+          ],
+          "filesToBeModified": [],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "openspec/kaca.oschema.json",
+            "openspec/openspec-schema.v1.1.json"
+          ],
+          "guardrails": [
+            "Kaca.Core in Kaca.Cli ne smeta imeti runtime PackageReference.",
+            "Ciljno okolje je izključno net10.0; ne dodajaj net8.0 ali večciljnih okvirov."
+          ],
+          "codeReferences": [],
+          "typeReferences": [],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-architecture",
+              "context": "Meje projektov in smer odvisnosti"
+            },
+            {
+              "blueprintId": "bp-adr-terminal",
+              "context": "Izbira tehnologije"
+            }
+          ],
+          "dependencies": [],
+          "testSpecification": {
+            "testTypes": [
+              "build",
+              "unit"
+            ],
+            "qualityGates": [
+              "dotnet build uspe brez opozoril",
+              "dotnet test uspe"
+            ],
+            "testCommands": [
+              "dotnet build Kaca.sln",
+              "dotnet test Kaca.sln"
+            ]
+          }
+        },
+        {
+          "id": "tkt-domain-model",
+          "epicId": "ep-foundation",
+          "ticketNumber": 2,
+          "title": "Modeliraj domenske tipe in vmesnike jedra",
+          "description": "V Kaca.Core definiraj nespremenljive tipe, ki jih uporabljajo vsi nadaljnji ticketi: Position, Direction, GameConfig, GameInput, GamePhase, GameEvent, GameState, GameSnapshot, LevelDefinition, LevelLayout, PlayerProfile, IProgressStore, IRandomSource, SeededRandomSource in Result<T>. Uporabi recorde, immutable kolekcije in nullable refrence. Brez System.Console in brez branja ure.",
+          "ticketType": "implementation",
+          "complexity": "medium",
+          "estimatedMinutes": 90,
+          "order": 1,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-domain-position",
+              "given": "ustvarita se Position(3,4) in Position(3,4)",
+              "when": "primerjata se z operatorjem == in kot ključa slovarja",
+              "then": "enaka sta in imata enak hash; Position(3,4) ni enak Position(4,3)",
+              "order": 1
+            },
+            {
+              "id": "ac-domain-direction",
+              "given": "vzorčena je smer Right",
+              "when": "izračuna se Opposite in vektor premika",
+              "then": "Opposite je Left, vektor je (1,0); zavoj za 180° je označen kot neveljaven",
+              "order": 2
+            },
+            {
+              "id": "ac-domain-random",
+              "given": "dva SeededRandomSource imata seme 12345",
+              "when": "desetkrat pokličeta NextInt(0, 10)",
+              "then": "zaporedji sta enaki; tretji vir s semenom 54321 da drugačno zaporedje",
+              "order": 3
+            },
+            {
+              "id": "ac-domain-profile",
+              "given": "ustvari se nov PlayerProfile",
+              "when": "preberejo se privzete vrednosti",
+              "then": "CompletedLevels je prazen, BestScores prazen, UnlockedLevels vsebuje 1, UnlockedSkins vsebuje skin-zelena, SelectedSkinId je skin-zelena, SchemaVersion je 1",
+              "order": 4
+            },
+            {
+              "id": "ac-domain-no-console",
+              "given": "Kaca.Core je prevedena",
+              "when": "iščejo se sklici na System.Console in DateTime.Now",
+              "then": "nobenega ni; čas in naključje prideta skozi vmesnika",
+              "order": 5
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Ustvari Position (readonly record struct) z operaciji Translate, ManhattanDistance in sosedi v vrstnem redu gor/desno/dol/levo.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "Ustvari Direction z vektorji, Opposite in WouldReverse.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Ustvari GameConfig (seed, ascii, time provider), GameInput (smer, pavza, ponovni zagon, izhod), GamePhase in GameEvent (AppleEaten, LevelCompleted, SnakeDied, FoodSpawned, HazardWarning).",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Ustvari GameState (notranje spremenljivo stanje) in GameSnapshot (nespremenljiv posnetek za UI) po blueprintu bp-data-model.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Ustvari LevelDefinition, LevelLayout, EdgeBehavior, MechanicSet in GuardLoop kot records.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "Ustvari PlayerProfile z ImmutableHashSet/ImmutableDictionary, IProgressStore, ProfileLoadResult, Result<T> in IRandomSource.",
+              "order": 6
+            },
+            {
+              "id": "s7",
+              "text": "Implementiraj SeededRandomSource kot tanek ovoj okoli Random s semenom in testi determinizma.",
+              "order": 7
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Core/Game/Position.cs",
+            "src/Kaca.Core/Game/Direction.cs",
+            "src/Kaca.Core/Game/GameConfig.cs",
+            "src/Kaca.Core/Game/GameInput.cs",
+            "src/Kaca.Core/Game/GamePhase.cs",
+            "src/Kaca.Core/Game/GameEvent.cs",
+            "src/Kaca.Core/Game/GameState.cs",
+            "src/Kaca.Core/Game/GameSnapshot.cs",
+            "src/Kaca.Core/Levels/LevelDefinition.cs",
+            "src/Kaca.Core/Levels/LevelLayout.cs",
+            "src/Kaca.Core/Progression/PlayerProfile.cs",
+            "src/Kaca.Core/Progression/IProgressStore.cs",
+            "src/Kaca.Core/Random/IRandomSource.cs",
+            "src/Kaca.Core/Random/SeededRandomSource.cs",
+            "src/Kaca.Core/Common/Result.cs",
+            "tests/Kaca.Tests/DomainModelTests.cs"
+          ],
+          "filesToBeModified": [],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Kaca.Core.csproj",
+            "openspec/kaca.oschema.json"
+          ],
+          "guardrails": [
+            "V Kaca.Core ne uvažaj System.Console.",
+            "Uporabi ImmutableArray/HashSet/Dictionary iz System.Collections.Immutable; ne izpostavljaj spremenljivih seznamov iz snapshotov."
+          ],
+          "codeReferences": [],
+          "typeReferences": [],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-data-model",
+              "context": "Tipi in povezave"
+            },
+            {
+              "blueprintId": "bp-level-matrix",
+              "context": "Skupna pravila"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-solution-scaffold",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "build"
+            ],
+            "qualityGates": [
+              "Vsi domenski tipi imajo enotske teste",
+              "Kaca.Core nima sklica na Console"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~DomainModelTests",
+              "dotnet build Kaca.sln"
+            ],
+            "coverageTarget": 80
+          },
+          "typeSnippets": [
+            {
+              "id": "ts-position-direction",
+              "language": "csharp",
+              "description": "Osnovni vrednostni tipa za mrežo",
+              "content": "public readonly record struct Position(int X, int Y)\n{\n    public Position Translate(Direction d) => new(X + d.Dx, Y + d.Dy);\n    public int ManhattanDistance(Position other) => Math.Abs(X - other.X) + Math.Abs(Y - other.Y);\n}\n\npublic enum Direction { Up, Right, Down, Left }\n\npublic static class DirectionRules\n{\n    public static (int Dx, int Dy) Vector(this Direction d) => d switch\n    {\n        Direction.Up => (0, -1), Direction.Right => (1, 0),\n        Direction.Down => (0, 1), Direction.Left => (-1, 0),\n        _ => throw new ArgumentOutOfRangeException(nameof(d))\n    };\n    public static Direction Opposite(this Direction d) => d switch\n    {\n        Direction.Up => Direction.Down, Direction.Right => Direction.Left,\n        Direction.Down => Direction.Up, Direction.Left => Direction.Right,\n        _ => throw new ArgumentOutOfRangeException(nameof(d))\n    };\n    public static bool WouldReverse(this Direction current, Direction next) => current.Opposite() == next;\n}"
+            }
+          ]
+        },
+        {
+          "id": "tkt-engine-core",
+          "epicId": "ep-foundation",
+          "ticketNumber": 3,
+          "title": "Implementiraj deterministični GameEngine",
+          "description": "Implementiraj osnovni krog igre v GameEngine: inkrement ticka, čakalno vrsto vnosov (največ 2), premik kače, ovijanje ali trde robove, trke s skalami in lastnim telesom, rast ob jabolkih, točkovanje, dokončanje stopnje in ponovni zagon. Uporabi LevelLayout, ki ga pripravi klicatelj (v tem ticketu lahko še prazen layout za preproste teste). Posebne mehanike se vključijo v kasnejših ticketih skozi označena mesta v Step.",
+          "ticketType": "implementation",
+          "complexity": "large",
+          "estimatedMinutes": 150,
+          "order": 2,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-engine-step",
+              "given": "kača se premika desno pri hitrosti 4 Hz na prazni mreži 10×10",
+              "when": "Step brez vnosa enkrat poveča Tick in premakne glavo za (1,0)",
+              "then": "Tick se poveča za 1, glava je na (head.X+1, head.Y), dolžina ostane 3",
+              "order": 1
+            },
+            {
+              "id": "ac-engine-buffer",
+              "given": "kača se premika desno",
+              "when": "v istem medticku prideta vnosa Up in Left, nato dva Step klica",
+              "then": "prvi Step uporabi Up, drugi Left; vnosa, ki bi obrnila smer za 180°, se zavržeta",
+              "order": 2
+            },
+            {
+              "id": "ac-engine-tail",
+              "given": "kača ima dolžino 4 in se ne boji lastnega repa",
+              "when": "Step premakne glavo na polje, ki ga rep zapušča, brez jedenja",
+              "then": "premik je veljaven; če istočasno poje jabolko, je isti premik trk in poskus se konča",
+              "order": 3
+            },
+            {
+              "id": "ac-engine-eat",
+              "given": "jabolko je na naslednjem polju glave",
+              "when": "Step premakne glavo na jabolko",
+              "then": "dolžina se poveča za 1, ApplesEaten za 1, Score za 10 × številka stopnje, dogodek AppleEaten se izda in novo jabolko se postavi",
+              "order": 4
+            },
+            {
+              "id": "ac-engine-complete",
+              "given": "do zmage manjka natanko eno jabolko",
+              "when": "Step poje to jabolko",
+              "then": "Phase postane LevelCompleted, izda se LevelCompleted z rezultatom, ki vključuje bonus 50 × številka stopnje, in noben nadaljnji premik ali nevarnost se ne izvede",
+              "order": 5
+            },
+            {
+              "id": "ac-engine-collision",
+              "given": "na poti glave je skala, trdi rob ali lastno telo (razen repa, ki se umika)",
+              "when": "Step poskusi premik tja",
+              "then": "Phase postane GameOver, izda se SnakeDied z vzrokom, glava pa se ne premakne na nedovoljeno polje",
+              "order": 6
+            },
+            {
+              "id": "ac-engine-wrap",
+              "given": "stopnja ima EdgeBehavior.Wrap",
+              "when": "kača z glavo na x = W-1 zapelje desno",
+              "then": "glava se pojavi na x = 0 iste vrstice in poskus se nadaljuje",
+              "order": 7
+            },
+            {
+              "id": "ac-engine-determinism",
+              "given": "dva enginea imata isto stopnjo, seme in zaporedje vnosov",
+              "when": "izvede se 200 korakov",
+              "then": "njuna končna GameSnapshot sta globoko enaka",
+              "order": 8
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Ustvari GameEngine s konstruktorjem (LevelDefinition, LevelLayout, IRandomSource) in metodejo Reset(GameState) ter Step(GameInput).",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "V Step najprej povečaj Tick, nato obdela vnos: zavrni 180° obrat glede na zadnjo dejansko smer, v čakalno vrsto dodaj največ 2 smeri.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Implementiraj CollisionRules: trk z robom (upoštevaj Wrap/Solid), skalo, lastnim telesom (ob upoštevanju repa, ki se umika, in rasti).",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Implementiraj eno-poljski premik: izračunaj novo glavo, po potrebi odstrani rep, preveri trke, dodaj glavo, ob jabolku podaljšaj in izračunaj točke.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Ob doseženem številu jabolk zaključi stopnjo takoj po ujemanju jabolka; dodaj bonus 50 × N in izdaj dogodke.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "Implementiraj izbiro novega polja za jabolko: kandidati brez zasedenih/Prepovedanih polj, naključna izbira prek IRandomSource, preferenca razdalje ≥ 3 od glave.",
+              "order": 6
+            },
+            {
+              "id": "s7",
+              "text": "Pusti označena mesta v Step za priklop mehanik (portali, megla, led, odprtine, stražarji, Zmaj) v vrstnem redu iz bp-level-matrix.",
+              "order": 7
+            },
+            {
+              "id": "s8",
+              "text": "Napiši GameEngineTests in CollisionRulesTests za vse sprejemne kriterije, vključno z determinizmom.",
+              "order": 8
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Core/Game/GameEngine.cs",
+            "src/Kaca.Core/Game/CollisionRules.cs",
+            "src/Kaca.Core/Game/GameStepResult.cs",
+            "tests/Kaca.Tests/GameEngineTests.cs",
+            "tests/Kaca.Tests/CollisionRulesTests.cs"
+          ],
+          "filesToBeModified": [
+            "src/Kaca.Core/Game/GameState.cs",
+            "src/Kaca.Core/Game/GameSnapshot.cs"
+          ],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Game/Position.cs",
+            "src/Kaca.Core/Game/Direction.cs",
+            "src/Kaca.Core/Game/GameInput.cs",
+            "src/Kaca.Core/Game/GameEvent.cs"
+          ],
+          "guardrails": [
+            "GameEngine ne sme brati ure ali uporabljati Random.Shared.",
+            "En klic Step obdela natanko en tick; izris in čakanje na tipke sta odgovornost Kaca.Cli.",
+            "Vrstni red pravil v Step se mora ujemati z bp-level-matrix."
+          ],
+          "codeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Game/GameEngine.cs",
+              "symbol": "Step",
+              "description": "Edina vstopna točka za napredek igre za en tick"
+            }
+          ],
+          "typeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Game/GameState.cs",
+              "typeName": "GameState",
+              "description": "Notranje stanje, ki ga Step spreminja"
+            },
+            {
+              "filePath": "src/Kaca.Core/Game/GameSnapshot.cs",
+              "typeName": "GameSnapshot",
+              "description": "Nespremenljiv pogled za UI"
+            }
+          ],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-level-matrix",
+              "context": "Skupna pravila in vrstni red korakov"
+            },
+            {
+              "blueprintId": "bp-data-model",
+              "context": "GameEngine in GameSnapshot"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-domain-model",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "build"
+            ],
+            "qualityGates": [
+              "Vsi sprejemni kriteriji ticketa so pokriti z testi",
+              "Deterministični test 200 korakov uspe"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~GameEngineTests",
+              "dotnet test Kaca.sln --filter FullyQualifiedName~CollisionRulesTests"
+            ],
+            "coverageTarget": 85
+          },
+          "codeSnippets": [
+            {
+              "id": "cs-step-order",
+              "language": "csharp",
+              "description": "Ilustrativni skelet Step z dokumentiranim vrstnim redom",
+              "content": "public GameStepResult Step(GameInput input)\n{\n    if (_state.Phase != GamePhase.Playing) return GameStepResult.NoOp(Snapshot());\n    _state.Tick++;\n    ApplyInput(input);                 // zavrni 180°, največ 2 ukaza v čakalni vrsti\n    var next = _state.Direction;\n    MovePlayerOneCell(next);           // rob/ovijanje, skale, telo; tukaj se priklopijo portali in led\n    if (_state.Phase != GamePhase.Playing) return EmitAndSnapshot();\n    ResolvePlayerApple();              // rast, točke, takojšnje dokončanje\n    MoveGuardsIfDue();                 // stopnja 8\n    MoveDragonIfDue();                 // stopnja 9\n    ResolveFireAndHazards();           // stopnji 7 in 9\n    EnsureApple();\n    return EmitAndSnapshot();\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ep-levels",
+      "specificationId": "spec-kaca",
+      "title": "Devet stopenj in posebne mehanike",
+      "description": "Kodira vseh 9 stopenj z naraščajočo težavnostjo ter implementira portale, meglo, led, ognjene odprtine, stražarja in Zmaja.",
+      "objective": "Vseh 9 stopenj je mogoče zgraditi, validirati in v celoti odigrati v determinističnem jedru z vsemi posebnimi mehanikami.",
+      "order": 1,
+      "category": "functional",
+      "estimatedMinutes": 490,
+      "scope": {
+        "inScope": [
+          "LevelCatalog, LevelBuilder in LevelValidator",
+          "Portali in megla",
+          "Led in ognjene odprtine",
+          "Stražarja in Zmaj"
+        ],
+        "outOfScope": [
+          "Skini, napredek in shranjevanje",
+          "Terminalni izris in vnos",
+          "Ročno uravnavanje težavnosti (ločen verification ticket)"
+        ]
+      },
+      "requirementsCovered": [
+        "req-nine-levels",
+        "req-special-mechanics"
+      ],
+      "nfrsCovered": [
+        "nfr-maintainability"
+      ],
+      "goalsCovered": [
+        "goal-fun",
+        "goal-nine-levels",
+        "goal-quality"
+      ],
+      "validationCommands": [
+        "dotnet test Kaca.sln"
+      ],
+      "tickets": [
+        {
+          "id": "tkt-level-catalog",
+          "epicId": "ep-levels",
+          "ticketNumber": 1,
+          "title": "Zgradi katalog 9 stopenj, LevelBuilder in LevelValidator",
+          "description": "Kodiraj vseh 9 stopenj iz blueprinta bp-level-matrix v LevelCatalog (unikatni ID-ji level-1..level-9, imena, dimenzije, hitrosti, jabolka, robovi, blokade, mehanike, layoutSeed = 1000 + N). LevelBuilder naj iz LevelDefinition in IRandomSource zgradi deterministični LevelLayout: začetna kača, skale oziroma zidovi, portali, ledeni bloki, odprtine, zanki stražarjev, Zmajev začetek in polja, prepovedana za jabolka. LevelValidator naj preverja invariante in vrne Result<LevelLayout, LevelValidationError>.",
+          "ticketType": "implementation",
+          "complexity": "large",
+          "estimatedMinutes": 120,
+          "order": 0,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-catalog-exact",
+              "given": "LevelCatalog.All je naložen",
+              "when": "primerja se z bp-level-matrix in pričakovanimi ID-ji",
+              "then": "vrne natanko 9 stopenj level-1..level-9 v vrstnem redu; vse številke, imena, dimenzije, hitrosti (4–12 Hz), jabolka (5,7,9,10,11,12,13,14,16), robovi in blokade (0,4,8,8,10,10,12,24,20) se ujemajo",
+              "order": 1
+            },
+            {
+              "id": "ac-catalog-start",
+              "given": "za katerokoli stopnjo se pokliče LevelBuilder.Build",
+              "when": "izmeri se začetno stanje",
+              "then": "dolžina kače je 3, glava je (W/2, H/2), telo (W/2-1,H/2) in rep (W/2-2,H/2), smer je desno, začetno območje 5×5 pa ne vsebuje skale, zidu, portala, ledu, odprtine ali stražarja",
+              "order": 2
+            },
+            {
+              "id": "ac-catalog-deterministic",
+              "given": "dva klica LevelBuilder.Build z isto LevelDefinition in istim semenom",
+              "when": "primerjata se rezultata",
+              "then": "LevelLayout je globoko enak; sprememba layoutSeed lahko spremeni postavitev, ne pa krši invariant",
+              "order": 3
+            },
+            {
+              "id": "ac-catalog-features",
+              "given": "zgrajeni so layouti stopenj 1–9",
+              "when": "preštejejo se posebna polja",
+              "then": "stopnja 2 ima 4 skale, 3 ima 8, 4 ima 8 skal in 2 para portalov, 5 ima 10 skal, 6 ima 10 skal in 5 blokov 2×2 ledu (20 polj), 7 ima 12 skal in 3 odprtine, 8 ima 24 zidov in 2 zanki po 10 polj, 9 ima 20 skal, 2 para portalov, 3 odprtine in 4 segmente Zmaja",
+              "order": 4
+            },
+            {
+              "id": "ac-catalog-validate-ok",
+              "given": "veljaven layout katerekoli stopnje",
+              "when": "LevelValidator.Validate ga preveri",
+              "then": "vrne uspeh; vsa ne-blokirana polja so dosegljiva od začetne glave po ortogonalnih korakih, vsa posebna polja so znotraj mreže, med sabo nepovezana in brez prekrivanja z blokadami, na voljo je najmanj 20 veljavnih polj za jabolko",
+              "order": 5
+            },
+            {
+              "id": "ac-catalog-validate-errors",
+              "given": "layout ima premalo skal, skalo v začetnem območju, zanko stražarja na zidu, nedosegljivo polje ali manj kot 20 veljavnih polj za jabolko",
+              "when": "LevelValidator.Validate ga preveri",
+              "then": "vrne napako z ustrezno kodo in opisom; noben klicatelj ne dobi neveljavnega layouta brez napake",
+              "order": 6
+            },
+            {
+              "id": "ac-catalog-level8",
+              "given": "stopnja 8 se zgradi",
+              "when": "primerja se MazeTemplates.Level8 in zanki stražarjev",
+              "then": "zemljevid je 18×18 z natanko 24 znaki #, vsa polja zank A in B so prosta, vseh 300 ne-zidnih polj je povezanih, glava (9,9) in telo (8,9),(7,9) sta prosta",
+              "order": 7
+            },
+            {
+              "id": "ac-catalog-food",
+              "given": "LevelBuilder izbere polje za jabolko",
+              "when": "naključno se izbira med kandidati",
+              "then": "jabolko ni na kači, skali/zidu, portalu, odprtini, polju patrulje stražarja ali segmentu Zmaja; prvo jabolko ni v začetnem območju 5×5; če je mogoče, je Manhattan razdalja od glave najmanj 3",
+              "order": 8
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "V LevelCatalog vnesi vseh 9 definicij natančno po bp-level-matrix; uporabi statične samo-berljive tabele in preveri unikatnost ID-jev ob inicializaciji.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "V MazeTemplates vnesi 18-vrstični zemljevid stopnje 8 in koordinate zank A in B; dodaj pomožne metode za pretvorbo v LevelLayout.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "V LevelBuilder najprej rezerviraj začetno območje in kačo, nato postavi posebne mehanike (portale, odprtine, ledene bloke, zanke, Zmaja) in na koncu skale po parih z zrcaljenjem čez sredino, z layoutSeed = 1000 + N.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Zgradi FoodBlocked kot unijo vseh rezerviranih in trajno nezasedljivih polj; preveri, da je kandidatov dovolj, in sicer tudi po odstranitvi polj, ki jih zaseda Zmaj.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Implementiraj LevelValidator z izčrpnimi kodami napak in BFS povezanostjo; uporabi Result<LevelLayout, LevelValidationError>.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "Napiši LevelCatalogTests in LevelValidatorTests za vse kriterije, vključno z negativnimi primeri in fiksno tabelo pričakovanih vrednosti.",
+              "order": 6
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Core/Levels/LevelCatalog.cs",
+            "src/Kaca.Core/Levels/LevelBuilder.cs",
+            "src/Kaca.Core/Levels/LevelValidator.cs",
+            "src/Kaca.Core/Levels/MazeTemplates.cs",
+            "tests/Kaca.Tests/LevelCatalogTests.cs",
+            "tests/Kaca.Tests/LevelValidatorTests.cs"
+          ],
+          "filesToBeModified": [
+            "src/Kaca.Core/Levels/LevelDefinition.cs",
+            "src/Kaca.Core/Levels/LevelLayout.cs"
+          ],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Common/Result.cs",
+            "src/Kaca.Core/Random/IRandomSource.cs"
+          ],
+          "guardrails": [
+            "Ne spreminjaj dogovorjenih številk iz bp-level-matrix brez posodobitve specifikacije.",
+            "Nobena postavitev ne sme biti odvisna od ure, kulture ali vrstnega reda slovarja."
+          ],
+          "codeReferences": [],
+          "typeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Levels/LevelDefinition.cs",
+              "typeName": "LevelDefinition",
+              "description": "Vhod v LevelBuilder"
+            },
+            {
+              "filePath": "src/Kaca.Core/Levels/LevelLayout.cs",
+              "typeName": "LevelLayout",
+              "description": "Rezultat gradnje in validacije"
+            }
+          ],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-level-matrix",
+              "context": "Tabela, podrobnosti stopenj in zemljevid stopnje 8"
+            },
+            {
+              "blueprintId": "bp-data-model",
+              "context": "LevelDefinition in LevelLayout"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-engine-core",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "build"
+            ],
+            "qualityGates": [
+              "Vseh 9 stopenj ustreza tabeli",
+              "Vsak layout prestane LevelValidator",
+              "Vsak negativni scenarij vrne pričakovano kodo napake"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~LevelCatalogTests",
+              "dotnet test Kaca.sln --filter FullyQualifiedName~LevelValidatorTests"
+            ],
+            "coverageTarget": 90
+          },
+          "codeSnippets": [
+            {
+              "id": "cs-level-validator",
+              "language": "csharp",
+              "description": "Pogodba validatorja",
+              "content": "public static class LevelValidator\n{\n    public static Result<LevelLayout, LevelValidationError> Validate(LevelDefinition definition, LevelLayout layout)\n    {\n        // 1. ujemanje dimenzij in števila blokad z definicijo\n        // 2. začetna kača: dolžina 3, znotraj mreže, območje 5x5 brez blokad in nevarnosti\n        // 3. posebna polja: znotraj mreže, brez prekrivanja z blokadami in med sabo\n        // 4. BFS od glave po vseh ne-blokiranih poljih -> vsa morajo biti dosegljiva\n        // 5. kandidati za jabolko >= 20\n        return Result<LevelLayout, LevelValidationError>.Ok(layout);\n    }\n}"
+            }
+          ]
+        },
+        {
+          "id": "tkt-mechanics-portals-fog",
+          "epicId": "ep-levels",
+          "ticketNumber": 2,
+          "title": "Dodaj portale (stopnji 4 in 9) in meglo (stopnja 5)",
+          "description": "Implementiraj Mechanics/Portals.cs in FogOfWar.cs ter ju vključi v GameEngine.Step na mestih iz bp-level-matrix. Portali premaknejo glavo na partnerski portal v istem koraku brez ponovne aktivacije; megla označi vidnost celic (Lit/Remembered/Hidden) in skrije dinamične vsebine zunaj Manhattan razdalje 4.",
+          "ticketType": "implementation",
+          "complexity": "medium",
+          "estimatedMinutes": 90,
+          "order": 1,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-portal-teleport",
+              "given": "stopnja 4 ali 9 ima par portalov A na (2,2) in (8,8); glava je na (2,2) in naslednji korak gre na partnerski portal",
+              "when": "se izvede premik",
+              "then": "glava konča na (8,8) in se v istem ticku ne premakne še enkrat; če je (8,8) prosto, kača ne umre",
+              "order": 1
+            },
+            {
+              "id": "ac-portal-blocked",
+              "given": "partnerski portal je zaseden s telesom kače, ki se ta tick ne umika",
+              "when": "glava vstopi na izvorni portal",
+              "then": "poskus se konča z GameOver in vzrokom PortalBlocked",
+              "order": 2
+            },
+            {
+              "id": "ac-portal-exit",
+              "given": "kača je po teleportu na partnerskem portalu",
+              "when": "naslednji tick izbere novo smer brez vnosa",
+              "then": "premik se nadaljuje v trenutni smeri; če je ta blokirana, kača umre kot ob vsakem trku",
+              "order": 3
+            },
+            {
+              "id": "ac-fog-radius",
+              "given": "stopnja 5 teče; polje je oddaljeno 4 oziroma 5 po Manhattanu od glave",
+              "when": "FogOfWar označi vidnost",
+              "then": "polje na razdalji 4 je Lit, polje na razdalji 5 pa ni Lit",
+              "order": 4
+            },
+            {
+              "id": "ac-fog-memory",
+              "given": "skala je bila nekoč znotraj vidnega območja, zdaj pa je zunaj njega",
+              "when": "FogOfWar posodobi vidnost",
+              "then": "skala je označena kot Remembered (zatemnjena), nevidena statična terra pa kot Hidden",
+              "order": 5
+            },
+            {
+              "id": "ac-fog-dynamic",
+              "given": "jabolko ali segment kače je zunaj vidnega območja",
+              "when": "RenderBuffer se zgradi iz megle",
+              "then": "celica je Hidden in njena vsebina se ne izriše; ko glava pride bližje, postane Lit in vsebina se prikaže",
+              "order": 6
+            },
+            {
+              "id": "ac-fog-no-logic-effect",
+              "given": "isti scenarij stopnje 5 z vklopljeno in izklopljeno meglo",
+              "when": "primerja se potek igre",
+              "then": "trki, točke in izid so enaki; megla vpliva le na RenderBuffer",
+              "order": 7
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Implementiraj PortalPair in Portals.ResolveMove(layout, from, next, snake, grows): vrne končno polje glave in zastavico trka.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "V GameEngine.Step po prvem koraku preveri, ali je glava na portalu; če je, jo premakni na partnerja in preveri zasedenost cilja po pravilu repa.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Implementiraj FogOfWar z množico SeenStatic, metodo Update(head, layout) in klasifikacijo celic glede na Manhattan razdaljo 4.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "V GameSnapshot oziroma RenderBuffer izpostavi vidnost celic; dinamične vsebine se izklopijo, kadar je vidnost Hidden.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Napiši PortalsTests in FogOfWarTests z majhnimi ročnimi layouti ter integracijskimi testi prek GameEngine.Step.",
+              "order": 5
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Core/Mechanics/Portals.cs",
+            "src/Kaca.Core/Mechanics/FogOfWar.cs",
+            "tests/Kaca.Tests/PortalsTests.cs",
+            "tests/Kaca.Tests/FogOfWarTests.cs"
+          ],
+          "filesToBeModified": [
+            "src/Kaca.Core/Game/GameEngine.cs",
+            "src/Kaca.Core/Game/GameState.cs",
+            "src/Kaca.Core/Game/GameSnapshot.cs"
+          ],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Levels/LevelLayout.cs",
+            "src/Kaca.Core/Game/Position.cs"
+          ],
+          "guardrails": [
+            "Megla ne sme vplivati na nobeno pravilo igre ali verjetnost hrane.",
+            "Portal se v istem ticku ne sme sprožiti dvakrat; prepreči neskončno zanko."
+          ],
+          "codeReferences": [],
+          "typeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Levels/LevelLayout.cs",
+              "typeName": "PortalPair",
+              "description": "Par portalov v layoutu"
+            }
+          ],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-level-matrix",
+              "context": "Razdelka Portali in Megla"
+            },
+            {
+              "blueprintId": "bp-data-model",
+              "context": "GameSnapshot in LevelLayout"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-level-catalog",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "build"
+            ],
+            "qualityGates": [
+              "Vsi portalni in megleni scenariji so pokriti",
+              "Megla ne spremeni izida igre"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~PortalsTests",
+              "dotnet test Kaca.sln --filter FullyQualifiedName~FogOfWarTests"
+            ],
+            "coverageTarget": 85
+          }
+        },
+        {
+          "id": "tkt-mechanics-ice-vents",
+          "epicId": "ep-levels",
+          "ticketNumber": 3,
+          "title": "Dodaj led (stopnja 6) in ognjene odprtine (stopnji 7 in 9)",
+          "description": "Implementiraj Mechanics/IceTiles.cs (dva zaporedna koraka v ticku, če se ta začne z glavo na ledu) in FireVents.cs (faza = Tick mod 24, opozorilo 14–18, izbruh 19–21, ohlajanje 22–23) ter ju vključi v GameEngine.Step. Pravila so normativno opisana v bp-level-matrix.",
+          "ticketType": "implementation",
+          "complexity": "medium",
+          "estimatedMinutes": 100,
+          "order": 2,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-ice-double",
+              "given": "glava stoji na ledenem polju, smer desno je prosta za dve polji",
+              "when": "se izvede Step brez vnosa",
+              "then": "v enem ticku se izvedeta dva eno-poljska premika; končna glava je za 2 polji desno, dolžina brez jedenja ostane enaka",
+              "order": 1
+            },
+            {
+              "id": "ac-ice-complete",
+              "given": "prvi korak poje edino še potrebno jabolko",
+              "when": "se izvede Step",
+              "then": "stopnja se dokonča takoj; drugi korak se ne izvede in kača ne more umreti zaradi polja, ki bi bilo drugo",
+              "order": 2
+            },
+            {
+              "id": "ac-ice-grow",
+              "given": "prvi korak poje jabolko, ki še ni zadnje, drugo polje pa je prosto",
+              "when": "se izvede Step",
+              "then": "kača po prvem koraku naraste, drugi korak uporabi novo dolžino in premakne glavo še za eno polje",
+              "order": 3
+            },
+            {
+              "id": "ac-ice-death",
+              "given": "drugi korak bi naletel na skalo, rob ali lastno telo",
+              "when": "se izvede Step",
+              "then": "kača se najprej premakne na prvo polje, nato umre; končni GameSnapshot prikazuje glavo na prvem polju",
+              "order": 4
+            },
+            {
+              "id": "ac-ice-not-start",
+              "given": "glava stoji na navadnem polju",
+              "when": "se izvede Step",
+              "then": "izvede se natanko en korak, tudi če je sosednje polje ledeno",
+              "order": 5
+            },
+            {
+              "id": "ac-vents-phases",
+              "given": "Tick ima vrednosti 13, 14, 18, 19, 21, 22",
+              "when": "FireVents.GetPhase jih preslika",
+              "then": "13 je mirno, 14–18 opozorilo, 19–21 izbruh, 22 ohlajanje; 23 je ohlajanje, 24 oziroma 0 pa mirno",
+              "order": 6
+            },
+            {
+              "id": "ac-vents-death",
+              "given": "katerikoli segment kače (glava ali telo) je na polju odprtine, ko je faza 19, 20 ali 21",
+              "when": "se izvede preverjanje po vseh premikih ticka",
+              "then": "poskus se konča z GameOver in vzrokom FireVent",
+              "order": 7
+            },
+            {
+              "id": "ac-vents-safe",
+              "given": "kača je na odprtini v fazi 13 ali 14 ali 18 ali 22 in nato zapusti polje",
+              "when": "mine tick",
+              "then": "kača ne umre; HUD dobi pravilno število tickov do naslednje faze 19",
+              "order": 8
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Implementiraj FireVents s statičnimi fazami in pomožnima metodama Phase(Tick), IsLethal(Tick), TicksUntilEruption(Tick) in DisplayGlyph(Tick, ascii).",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "V GameEngine.Step po premiku igralca in morebitnem premiku nevarnežev preveri, ali je katerikoli segment kače na odprtini v izbruhu.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Implementiraj IceTiles.ShouldSlide(layout, headBeforeMove); v GameEngine.Step izvedi drugi eno-poljski korak le, če se je tick začel na ledu in stopnja še ni dokončana oziroma izgubljena.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Poskrbi, da drugi korak uporabi iste CollisionRules in da se morebitna rast iz prvega koraka prenese naprej.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Napiši IceTilesTests in FireVentsTests z robnimi primeri faz, dvojnih korakov in smrti na drugem koraku.",
+              "order": 5
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Core/Mechanics/IceTiles.cs",
+            "src/Kaca.Core/Mechanics/FireVents.cs",
+            "tests/Kaca.Tests/IceTilesTests.cs",
+            "tests/Kaca.Tests/FireVentsTests.cs"
+          ],
+          "filesToBeModified": [
+            "src/Kaca.Core/Game/GameEngine.cs",
+            "src/Kaca.Core/Game/GameState.cs",
+            "src/Kaca.Core/Game/GameSnapshot.cs"
+          ],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Game/CollisionRules.cs",
+            "src/Kaca.Core/Levels/LevelLayout.cs"
+          ],
+          "guardrails": [
+            "Faza odprtine se izračuna izključno iz Tick in ne iz ure.",
+            "Ledeni drugi korak ne sme izvesti novega vnosa smeri."
+          ],
+          "codeReferences": [],
+          "typeReferences": [],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-level-matrix",
+              "context": "Razdelka Led in Ognjene odprtine"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-level-catalog",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "build"
+            ],
+            "qualityGates": [
+              "Vse faze in robni primeri ledu so pokriti",
+              "Smrt na drugem koraku je ločena od smrti na prvem"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~IceTilesTests",
+              "dotnet test Kaca.sln --filter FullyQualifiedName~FireVentsTests"
+            ],
+            "coverageTarget": 85
+          }
+        },
+        {
+          "id": "tkt-mechanics-guards-dragon",
+          "epicId": "ep-levels",
+          "ticketNumber": 4,
+          "title": "Dodaj stražarja (stopnja 8) in Zmaja (stopnja 9)",
+          "description": "Implementiraj Mechanics/Guards.cs za dva stražarja na fiksnih 10-poljskih zankah z milostjo 2 × Speed in premikanjem na lihe ticke ter Mechanics/DragonAI.cs za Zmaja dolžine 4 z milostjo Speed, premikanjem na sode ticke in BFS najkrajšo potjo do jabolk. Oba vključi v GameEngine.Step po vrstnem redu iz bp-level-matrix.",
+          "ticketType": "implementation",
+          "complexity": "xlarge",
+          "estimatedMinutes": 180,
+          "order": 3,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-guards-grace",
+              "given": "stopnja 8 teče s hitrostjo 11 Hz",
+              "when": "Tick je 22 oziroma 23",
+              "then": "pri Tick 22 je stražar še na začetku zanke; pri Tick 23 (prvi lihi tick po milosti) se premakne na drugi člen zanke",
+              "order": 1
+            },
+            {
+              "id": "ac-guards-loop",
+              "given": "stražar je na zadnjem členu zanke",
+              "when": "se premakne",
+              "then": "prestopi na prvi člen zanke (ciklično), hitrost je ena celica na vsak lihi tick",
+              "order": 2
+            },
+            {
+              "id": "ac-guards-collision",
+              "given": "glava kače se premakne na polje, ki ga stražar zaseda, ali stražar stopi na katerikoli segment kače",
+              "when": "se izvede ustrezen del ticka",
+              "then": "poskus se konča z GameOver in vzrokom GuardCollision",
+              "order": 3
+            },
+            {
+              "id": "ac-guards-food",
+              "given": "jabolko se postavlja v stopnji 8",
+              "when": "LevelBuilder izbira kandidata",
+              "then": "nobeno od 20 polj patrulje stražarjev ni nikoli kandidat za jabolko",
+              "order": 4
+            },
+            {
+              "id": "ac-dragon-grace",
+              "given": "stopnja 9 teče s hitrostjo 12 Hz",
+              "when": "Tick je 12, 13, 14 in 15",
+              "then": "Zmaj se ne premakne pri 12 in 13; premakne se pri 14 (sodi tick po milosti), pri 15 pa miruje",
+              "order": 5
+            },
+            {
+              "id": "ac-dragon-bfs",
+              "given": "Zmaj ima do jabolk več najkrajših poti",
+              "when": "DragonAI izbere naslednji korak",
+              "then": "uporabi deterministični vrstni red gor, desno, dol, levo; nikoli ne stopi na skalo, portal, odprtino, telo igralca ali lastno telo razen repa, ki se umika",
+              "order": 6
+            },
+            {
+              "id": "ac-dragon-steal",
+              "given": "Zmaj s premikom glave doseže polje jabolka",
+              "when": "se izvede premik",
+              "then": "igralec ne dobi točk, jabolko se takoj preseli na novo veljavno polje, dolžina Zmaja ostane 4",
+              "order": 7
+            },
+            {
+              "id": "ac-dragon-collision",
+              "given": "glava kače po lastnem premiku zasede polje, ki ga zaseda Zmaj, ali pa Zmaj po svojem premiku zasede katerikoli segment kače",
+              "when": "se izvede preverjanje trkov",
+              "then": "poskus se konča z GameOver in vzrokom DragonCollision",
+              "order": 8
+            },
+            {
+              "id": "ac-dragon-nopath",
+              "given": "Zmaj je zaprt tako, da do jabolka ne vodi nobena prosta pot",
+              "when": "se izvede njegov premik",
+              "then": "Zmaj miruje, igra pa se nadaljuje brez izjeme",
+              "order": 9
+            },
+            {
+              "id": "ac-dragon-reserved",
+              "given": "stopnja 9 se zgradi",
+              "when": "preverijo se začetna polja Zmaja",
+              "then": "(W-4,H-2), (W-3,H-2), (W-2,H-2), (W-1,H-2) so prosta, brez skal, portalov in odprtin, ter izključena iz kandidatov za jabolko, dokler jih Zmaj ne zapusti",
+              "order": 10
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Implementiraj Guards.cs: GuardLoop (polje členov), GuardState (index, position), MoveGuards(layout, tick, speed) in collision helper.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "V GameEngine.Step po premiku igralca preveri trk z glavo, premakni stražarje na lihih tickih po milosti in preveri trk z vsemi segmenti kače.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Implementiraj DragonAI.cs: BFS od glave Zmaja do jabolk z ovirami, vrstnim redom sosedov gor/desno/dol/levo in sledenjem staršev za prvi korak.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "V GameEngine.Step na sodih tickih po milosti premakni Zmaja, ob dosegu jabolka ga ukradi in ga ponovno postavi, nato preveri trke z igralcem.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Dodaj pomožne metode za testiranje (ustvari Zmaja na poljubnem polju, premakni en korak) brez spreminjanja produkcijskih pravil.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "Napiši GuardsTests in DragonAITests za milost, pariteto tickov, zanke, BFS prioriteto, krajo jabolka, trke in stanje brez poti.",
+              "order": 6
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Core/Mechanics/Guards.cs",
+            "src/Kaca.Core/Mechanics/DragonAI.cs",
+            "tests/Kaca.Tests/GuardsTests.cs",
+            "tests/Kaca.Tests/DragonAITests.cs"
+          ],
+          "filesToBeModified": [
+            "src/Kaca.Core/Game/GameEngine.cs",
+            "src/Kaca.Core/Game/GameState.cs",
+            "src/Kaca.Core/Game/GameSnapshot.cs"
+          ],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Levels/LevelBuilder.cs",
+            "src/Kaca.Core/Game/CollisionRules.cs",
+            "src/Kaca.Core/Game/Position.cs"
+          ],
+          "guardrails": [
+            "Zmaj ne sme uporabljati Random.Shared; vsi morebitni enakovredni koraki so razrešeni z dokumentiranim vrstnim redom sosedov.",
+            "Stražarji in Zmaj se ne premaknejo, če je stopnja že dokončana ali izgubljena."
+          ],
+          "codeReferences": [],
+          "typeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Levels/LevelLayout.cs",
+              "typeName": "GuardLoop",
+              "description": "Zaporedje polj patrulje"
+            },
+            {
+              "filePath": "src/Kaca.Core/Game/GameSnapshot.cs",
+              "typeName": "DragonState",
+              "description": "Segmenti in smer Zmaja"
+            }
+          ],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-level-matrix",
+              "context": "Razdelka Stražarja in Zmaj"
+            },
+            {
+              "blueprintId": "bp-state-machine",
+              "context": "Prehod Playing -> GameOver"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-level-catalog",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "build"
+            ],
+            "qualityGates": [
+              "Milost in pariteta tickov sta testirani na mejnih tickih",
+              "BFS prioriteta je deterministično testirana",
+              "Vsi trki in kraja jabolka so pokriti"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~GuardsTests",
+              "dotnet test Kaca.sln --filter FullyQualifiedName~DragonAITests"
+            ],
+            "coverageTarget": 85
+          }
+        }
+      ]
+    },
+    {
+      "id": "ep-skins",
+      "specificationId": "spec-kaca",
+      "title": "Carski skini, napredek in model izrisa",
+      "description": "Kodira 10 skinov, brezhibno odklepanje in shranjevanje napredka ter pripravi RenderBuffer z učinki skinov in meglo.",
+      "objective": "Vseh 10 skinov je definiranih in vizualno izrisanih v RenderBufferju, napredek pa se zanesljivo odklepa in shranjuje v JSON profil.",
+      "order": 2,
+      "category": "functional",
+      "estimatedMinutes": 315,
+      "scope": {
+        "inScope": [
+          "Katalog skinov in validacija",
+          "ProgressionService in JSON shramba",
+          "RenderBuffer z učinki in ASCII načinom"
+        ],
+        "outOfScope": [
+          "ANSI izpis v terminal",
+          "Meniji in uporabniški tok",
+          "Ročno preizkušanje"
+        ]
+      },
+      "requirementsCovered": [
+        "req-skins",
+        "req-progression",
+        "req-persistence"
+      ],
+      "nfrsCovered": [
+        "nfr-save-durability",
+        "nfr-accessibility"
+      ],
+      "goalsCovered": [
+        "goal-skins",
+        "goal-quality"
+      ],
+      "validationCommands": [
+        "dotnet test Kaca.sln"
+      ],
+      "tickets": [
+        {
+          "id": "tkt-skin-catalog",
+          "epicId": "ep-skins",
+          "ticketNumber": 1,
+          "title": "Kodiraj katalog desetih skinov in palete",
+          "description": "Ustvari SkinEffect, SkinPalette, SkinDefinition in SkinCatalog z natanko 10 skini iz blueprinta bp-skin-ladder: Zelena (nivo 0, brez pogoja), Bakrena, Srebrna, Zlata, Smaragdna, Safirna, Rubinska, Kraljevska, Cesarska in Carska (nivoji 1–9, vsak vezan na istoimensko stopnjo). Vsak skin nosi hex paleto, glifa glave in telesa, učinek ter oznake za ASCII nadomestek. Katalog se ob inicializaciji sam preveri.",
+          "ticketType": "implementation",
+          "complexity": "medium",
+          "estimatedMinutes": 75,
+          "order": 0,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-skin-catalog-exact",
+              "given": "SkinCatalog.All je naložen",
+              "when": "primerja se z bp-skin-ladder",
+              "then": "vrne natanko 10 skinov v vrstnem redu nivojev 0–9 z ID-ji skin-zelena, skin-bakrena, skin-srebrna, skin-zlata, skin-smaragdna, skin-safirna, skin-rubinska, skin-kraljevska, skin-cesarska, skin-carska",
+              "order": 1
+            },
+            {
+              "id": "ac-skin-catalog-unlock",
+              "given": "vsak skin z nivojem N ≥ 1",
+              "when": "prebere se UnlockLevel",
+              "then": "UnlockLevel je natanko N; za Zelena je UnlockLevel null; nivo 9 (Carska) je vezan na stopnjo 9",
+              "order": 2
+            },
+            {
+              "id": "ac-skin-catalog-values",
+              "given": "vsak skin se primerja z bp-skin-ladder",
+              "when": "preberejo se Head, Body, BodyAlt, Accent, HeadGlyph, BodyGlyph in Effect",
+              "then": "vrednosti se ujemajo z blueprintom; vsi hex nizi so v obliki #RRGGBB",
+              "order": 3
+            },
+            {
+              "id": "ac-skin-catalog-validation",
+              "given": "v katalog se vnese podvojen ID, neznan učinek ali napačen nivo",
+              "when": "SkinCatalog.Validate se izvede",
+              "then": "vrne opisno napako; produkcijski katalog mora biti veljaven",
+              "order": 4
+            },
+            {
+              "id": "ac-skin-catalog-ascii",
+              "given": "skin je v ASCII načinu",
+              "when": "SkinCatalog.AsciiHead in AsciiBody se uporabita",
+              "then": "glifa sta '@' in 'o' za vse skine, paleta in učinek ostaneta nespremenjena",
+              "order": 5
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Definiraj enum SkinEffect { None, Sheen, Glint, Pulse, Sparkle, Crown, Ermine, Aurora } in SkinEffect.cs.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "Definiraj SkinPalette kot record s Head, Body, BodyAlt, Accent in neobveznim ImmutableArray<string> Aurora; dodaj metodo ValidateHex.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Definiraj SkinDefinition kot record z Id, Tier, Name, UnlockLevel, Palette, HeadGlyph, BodyGlyph, Effect in Description; dodaj konstanti AsciiHead='@' in AsciiBody='o'.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "V SkinCatalog vnesi vseh 10 skinov po blueprintu, vključno z aurora paleto za Carsko.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Napiši SkinCatalogTests, ki primerja katalog z eksplicitno pričakovano tabelo in preveri vsa pravila ter ASCII nadomestke.",
+              "order": 5
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Core/Skins/SkinEffect.cs",
+            "src/Kaca.Core/Skins/SkinPalette.cs",
+            "src/Kaca.Core/Skins/SkinDefinition.cs",
+            "src/Kaca.Core/Skins/SkinCatalog.cs",
+            "tests/Kaca.Tests/SkinCatalogTests.cs"
+          ],
+          "filesToBeModified": [],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Common/Result.cs"
+          ],
+          "guardrails": [
+            "Vrstni red in vrednosti skinov se morajo ujemati z bp-skin-ladder; sprememba barve ali učinka zahteva posodobitev blueprinta in testa.",
+            "UnlockLevel je edini vir resnice za povezavo skin–stopnja; ne podvajaj preslikave v drugih razredih."
+          ],
+          "codeReferences": [],
+          "typeReferences": [],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-skin-ladder",
+              "context": "Celotna tabela in učinki"
+            },
+            {
+              "blueprintId": "bp-data-model",
+              "context": "SkinDefinition"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-domain-model",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "build"
+            ],
+            "qualityGates": [
+              "Katalog se ujema z blueprintom",
+              "Validacija zavrne vsako nedoslednost"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~SkinCatalogTests"
+            ],
+            "coverageTarget": 90
+          },
+          "typeSnippets": [
+            {
+              "id": "ts-skin-definition",
+              "language": "csharp",
+              "description": "Oblika definicije skina",
+              "content": "public sealed record SkinPalette(string Head, string Body, string BodyAlt, string Accent, ImmutableArray<string> Aurora = default);\n\npublic sealed record SkinDefinition(\n    string Id,\n    int Tier,\n    string Name,\n    int? UnlockLevel,\n    SkinPalette Palette,\n    string HeadGlyph,\n    string BodyGlyph,\n    SkinEffect Effect,\n    string Description)\n{\n    public const string AsciiHead = \"@\";\n    public const string AsciiBody = \"o\";\n}"
+            }
+          ]
+        },
+        {
+          "id": "tkt-progression-store",
+          "epicId": "ep-skins",
+          "ticketNumber": 2,
+          "title": "Implementiraj napredek, odklepanje in atomsko JSON shrambo",
+          "description": "Implementiraj UnlockRules, ProgressionService, JsonProgressStore in ProfilePaths. ProgressionService je edino mesto, ki spreminja CompletedLevels, UnlockedLevels, UnlockedSkins, BestScores in SelectedSkinId. JsonProgressStore shranjuje profile.json v profile.json.tmp in ga nato atomarno premakne; ob manjkajoči datoteki ustvari nov profil, ob poškodovani pa jo preimenuje v profile.corrupt-<UTC čas>.json in ustvari nov profil. Profil vsebuje schemaVersion=1, completedLevels, bestScores, unlockedLevels, unlockedSkins, selectedSkin in updatedAtUtc. Pot je odvisna od platforme, lahko pa jo preglasi spremenljivka KACA_DATA_DIR (namenjena testom in prenosni namestitvi).",
+          "ticketType": "implementation",
+          "complexity": "large",
+          "estimatedMinutes": 120,
+          "order": 1,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-store-fresh",
+              "given": "ni shranjenega profila",
+              "when": "JsonProgressStore.LoadAsync se izvede",
+              "then": "ustvari se nov profil: completedLevels=[], bestScores={}, unlockedLevels=[1], unlockedSkins=[skin-zelena], selectedSkin=skin-zelena, schemaVersion=1; profil se shrani brez napake",
+              "order": 1
+            },
+            {
+              "id": "ac-store-complete",
+              "given": "profil je nov in igralec prvič dokonči stopnjo 1 z 80 točkami",
+              "when": "ProgressionService.ApplyLevelCompleted(profile, 1, 80) se izvede",
+              "then": "completedLevels vsebuje 1, unlockedLevels vsebuje 1 in 2, unlockedSkins vsebuje skin-zelena in skin-bakrena, bestScores[1]=80, izid pa vsebuje opis novo odklenjenih stvari",
+              "order": 2
+            },
+            {
+              "id": "ac-store-chain",
+              "given": "profil zaporedoma prvič dokonči stopnje 1–9",
+              "when": "po vsakem dokončanju se uporabi rezultat",
+              "then": "po stopnji N sta odklenjena stopnja N+1 (razen po 9) in skin z nivojem N; po stopnji 9 je odklenjenih vseh 10 skinov in vseh 9 stopenj",
+              "order": 3
+            },
+            {
+              "id": "ac-store-idempotent",
+              "given": "stopnja 2 je že dokončana z 90 točkami",
+              "when": "igralec jo ponovno dokonči s 60 oziroma 120 točkami",
+              "then": "ob 60 se bestScores[2] ne spremeni in novih odklopov ni; ob 120 se bestScores[2] posodobi na 120, odklopi pa ostanejo enkrat",
+              "order": 4
+            },
+            {
+              "id": "ac-store-select",
+              "given": "skin-carska še ni odklenjen",
+              "when": "ProgressionService.SelectSkin(profile, \"skin-carska\") se izvede",
+              "then": "vrne napako LockedSkin in profil ostane nespremenjen; po odklenitvi ista izbira uspe in shrani selectedSkin",
+              "order": 5
+            },
+            {
+              "id": "ac-store-reset",
+              "given": "profil ima napredek",
+              "when": "ProgressionService.Reset(profile) in nato SaveAsync",
+              "then": "profil se vrne v začetno stanje in shrani; po ponovnem LoadAsync je še vedno začetni",
+              "order": 6
+            },
+            {
+              "id": "ac-store-roundtrip",
+              "given": "poljuben veljaven profil",
+              "when": "SaveAsync in LoadAsync z istim storeom",
+              "then": "naloženi profil je globoko enak shranjenemu, vključno z updatedAtUtc in izbranim skinom",
+              "order": 7
+            },
+            {
+              "id": "ac-store-atomic",
+              "given": "profil se shranjuje",
+              "when": "SaveAsync se izvaja",
+              "then": "ciljna datoteka profile.json se nikoli ne odpre za pisanje; podatki se zapišejo v profile.json.tmp, ta se zapre in šele nato premakne čez profile.json",
+              "order": 8
+            },
+            {
+              "id": "ac-store-corrupt",
+              "given": "profile.json vsebuje neveljaven JSON ali napačen schemaVersion",
+              "when": "LoadAsync se izvede",
+              "then": "datoteka se preimenuje v profile.corrupt-<UTC čas>.json, ustvari se nov profil, LoadAsync vrne nov profil z opozorilom CorruptionRecovered in ne vrže izjeme",
+              "order": 9
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Dopolni PlayerProfile z metodami With... oziroma konstruktorji, ki ohranjajo nespremenljivost; dodaj ProfileLoadResult z zastavicama IsNew in CorruptionRecovered.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "V UnlockRules zapiši čiste funkcije: NextUnlockedLevel(completed), SkinForLevel(level), IsLevelUnlocked(profile, level) in IsSkinUnlocked(profile, skinId).",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Implementiraj ProgressionService.CreateNew, ApplyLevelCompleted, SelectSkin in Reset; vsi naj vrnejo nov profil in opis sprememb.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Implementiraj ProfilePaths.GetProfilePath(): upoštevaj KACA_DATA_DIR, sicer XDG_DATA_HOME/~/.local/share na Linuxu, LOCALAPPDATA na Windows in Library/Application Support na macOS.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Implementiraj JsonProgressStore z System.Text.Json (camelCase, indented, enum kot niz), začasno datoteko profile.json.tmp in File.Move(..., overwrite: true); onemogoči neposredno pisanje v cilj.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "Ob napaki branja ali deserializacije preimenuj datoteko v profile.corrupt-<yyyyMMddTHHmmssfffZ>.json in vrni nov profil z opozorilom; če preimenovanje ne uspe, vrni Result z napako.",
+              "order": 6
+            },
+            {
+              "id": "s7",
+              "text": "Napiši ProgressionServiceTests in JsonProgressStoreTests z začasnim imenikom (KACA_DATA_DIR), vključno s preverjanjem vrstnega reda pisanja in poškodovano datoteko.",
+              "order": 7
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Core/Progression/UnlockRules.cs",
+            "src/Kaca.Core/Progression/ProgressionService.cs",
+            "src/Kaca.Core/Storage/JsonProgressStore.cs",
+            "src/Kaca.Core/Storage/ProfilePaths.cs",
+            "tests/Kaca.Tests/ProgressionServiceTests.cs",
+            "tests/Kaca.Tests/JsonProgressStoreTests.cs",
+            "tests/Kaca.Tests/Fakes/InMemoryProgressStore.cs"
+          ],
+          "filesToBeModified": [
+            "src/Kaca.Core/Progression/PlayerProfile.cs",
+            "src/Kaca.Core/Progression/IProgressStore.cs"
+          ],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Skins/SkinCatalog.cs",
+            "src/Kaca.Core/Common/Result.cs"
+          ],
+          "guardrails": [
+            "Nobena druga komponenta ne sme neposredno spreminjati PlayerProfile ali pisati v profile.json.",
+            "Shranjevanje ne sme nikoli pustiti napol zapisane datoteke profile.json.",
+            "Ne uporabljaj DateTime.Now; za updatedAtUtc in ime poškodovane datoteke uporabi TimeProvider."
+          ],
+          "codeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Progression/ProgressionService.cs",
+              "symbol": "ApplyLevelCompleted",
+              "description": "Edina pot do odklenitve stopnje ali skina"
+            }
+          ],
+          "typeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Progression/PlayerProfile.cs",
+              "typeName": "PlayerProfile",
+              "description": "Nespremenljiv profil igralca"
+            },
+            {
+              "filePath": "src/Kaca.Core/Progression/IProgressStore.cs",
+              "typeName": "IProgressStore",
+              "description": "Vmesnik za nalaganje in shranjevanje"
+            }
+          ],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-data-model",
+              "context": "PlayerProfile in ProgressionService"
+            },
+            {
+              "blueprintId": "bp-skin-ladder",
+              "context": "Povezava nivo–stopnja"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-skin-catalog",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "integration",
+              "build"
+            ],
+            "qualityGates": [
+              "Vsi odklopi in idempotentnost so pokriti",
+              "Atomski zapis in okrevanje po poškodbi sta integratorsko testirana"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~ProgressionServiceTests",
+              "dotnet test Kaca.sln --filter FullyQualifiedName~JsonProgressStoreTests"
+            ],
+            "coverageTarget": 90
+          }
+        },
+        {
+          "id": "tkt-render-buffer-skins",
+          "epicId": "ep-skins",
+          "ticketNumber": 3,
+          "title": "Zgradi RenderBuffer z učinki vseh skinov in meglo",
+          "description": "V Kaca.Core/Rendering implementiraj RenderCell, GlyphSet in RenderBuffer ter gradnjo RenderBuffer iz GameSnapshot, aktivnega SkinDefinition, načina ASCII in sledi isker. RenderBuffer je edini vmesnik med pravilami in terminalom: vsebuje celice mreže z znakom, barvo ospredja/ozadja, debelino in vidnostjo (Lit/Remembered/Hidden). Učinki skinov so čisto vizualni in ne spreminjajo GameSnapshot.",
+          "ticketType": "implementation",
+          "complexity": "large",
+          "estimatedMinutes": 120,
+          "order": 2,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-buffer-shape",
+              "given": "GameSnapshot stopnje z mrežo W×H",
+              "when": "RenderBuffer se zgradi",
+              "then": "vsebuje natanko W×H celic; vsaka celica ima znak, barvo ospredja in vidnost Lit/Remembered/Hidden",
+              "order": 1
+            },
+            {
+              "id": "ac-buffer-priority",
+              "given": "na istem polju sta teoretično dve vsebini (npr. skala in jabolko)",
+              "when": "RenderBuffer se zgradi",
+              "then": "uporabi se prioriteta glava kače > telo kače > jabolko > Zmaj > stražar > portal > odprtina > led > skala > prazno polje",
+              "order": 2
+            },
+            {
+              "id": "ac-buffer-entities",
+              "given": "stopnja 9 je v teku",
+              "when": "RenderBuffer se zgradi",
+              "then": "glava in telo kače uporabita glifa aktivnega skina, jabolko '*', skala '#', portala '◈' z barvo para, odprtina glede na fazo, Zmaj 'D'/'d', stražar '◆'",
+              "order": 3
+            },
+            {
+              "id": "ac-buffer-fog",
+              "given": "stopnja 5 ima celico z vidnostjo Remembered oziroma Hidden",
+              "when": "RenderBuffer se zgradi",
+              "then": "Remembered statična celica ohrani znak in dobi zatemnjeno barvo; Hidden celica je prazna in ne razkrije dinamične vsebine",
+              "order": 4
+            },
+            {
+              "id": "ac-buffer-effects",
+              "given": "za vsak SkinEffect (none, sheen, glint, pulse, sparkle, crown, ermine, aurora) se zgradi buffer pri Tick=10",
+              "when": "primerjajo se celice telesa in glave",
+              "then": "vsak učinek izvede natanko opis iz bp-skin-ladder: sheen vsak 3., glint vsak 4., pulse odvisen od Tick, sparkle doda iskre na zapuščenih repih, crown zlato glavo, ermine ivory vsak 3., aurora ciklično paleto",
+              "order": 5
+            },
+            {
+              "id": "ac-buffer-ascii",
+              "given": "RenderBuffer se zgradi z AsciiMode=true",
+              "when": "pregledajo se vsi znaki v bufferju",
+              "then": "nobeden znak ni zunaj ASCII (koda < 128); glava je '@', telo 'o', portali 'A'/'B', odprtina 'v'/'!'/'^', stražar 'G', Zmaj 'D'/'d'",
+              "order": 6
+            },
+            {
+              "id": "ac-buffer-pure",
+              "given": "isti GameSnapshot, skin in Tick",
+              "when": "RenderBuffer se zgradi dvakrat",
+              "then": "buffra sta enaka; gradnja ne spremeni GameSnapshot in ne uporablja ure ali Random.Shared",
+              "order": 7
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Definiraj RenderCell (Glyph, Foreground, Background, Bold, Visibility) in enum Visibility { Lit, Remembered, Hidden }.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "Definiraj GlyphSet z Unicode in ASCII glifi za jabolko, skalo, portala, led, odprtino po fazah, stražarja in Zmaja.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Implementiraj RenderBuffer.FromSnapshot(snapshot, skin, options, trailSparkles), ki po prioriteti zapolni celice in uporabi FogOfWar za vidnost.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Implementiraj SkinEffectPainter za vseh 8 učinkov; barve izračunaj iz SkinPalette in Tick, brez naključja.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Implementiraj TrailTracker, ki iz zaporedja GameSnapshot beleži polja, ki jih je zapustil rep, in za 2 ticka vrne iskre za učinke Sparkle in Aurora.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "Napiši RenderBufferTests in SkinEffectTests, vključno s testom, da ASCII buffer ne vsebuje znakov >= 128.",
+              "order": 6
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Core/Rendering/RenderBuffer.cs",
+            "src/Kaca.Core/Rendering/RenderCell.cs",
+            "src/Kaca.Core/Rendering/GlyphSet.cs",
+            "src/Kaca.Core/Rendering/SkinEffectPainter.cs",
+            "src/Kaca.Core/Rendering/TrailTracker.cs",
+            "tests/Kaca.Tests/RenderBufferTests.cs",
+            "tests/Kaca.Tests/SkinEffectTests.cs"
+          ],
+          "filesToBeModified": [],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Mechanics/FogOfWar.cs",
+            "src/Kaca.Core/Mechanics/FireVents.cs",
+            "src/Kaca.Core/Skins/SkinCatalog.cs",
+            "src/Kaca.Core/Game/GameSnapshot.cs"
+          ],
+          "guardrails": [
+            "RenderBuffer ne sme vsebovati ANSI escape sekvenc; to je naloga AnsiRendererja v Kaca.Cli.",
+            "Učinki skinov ne smejo vplivati na GameSnapshot ali pravila igre."
+          ],
+          "codeReferences": [],
+          "typeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Game/GameSnapshot.cs",
+              "typeName": "GameSnapshot",
+              "description": "Vir podatkov za buffer"
+            },
+            {
+              "filePath": "src/Kaca.Core/Skins/SkinDefinition.cs",
+              "typeName": "SkinDefinition",
+              "description": "Vizualni slog"
+            }
+          ],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-skin-ladder",
+              "context": "Učinki in barvni načini"
+            },
+            {
+              "blueprintId": "bp-architecture",
+              "context": "Meja Core/CLI"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-skin-catalog",
+              "type": "requires"
+            },
+            {
+              "ticketId": "tkt-mechanics-portals-fog",
+              "type": "requires"
+            },
+            {
+              "ticketId": "tkt-mechanics-ice-vents",
+              "type": "requires"
+            },
+            {
+              "ticketId": "tkt-mechanics-guards-dragon",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "build"
+            ],
+            "qualityGates": [
+              "Vseh 8 učinkov ima vsaj en test",
+              "ASCII test prepove ne-ASCII znake",
+              "RenderBuffer je determinističen"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~RenderBufferTests",
+              "dotnet test Kaca.sln --filter FullyQualifiedName~SkinEffectTests"
+            ],
+            "coverageTarget": 85
+          }
+        }
+      ]
+    },
+    {
+      "id": "ep-cli",
+      "specificationId": "spec-kaca",
+      "title": "Slovenski terminalni vmesnik",
+      "description": "ANSI izris, vnos s tipkovnice, 60 FPS igralna zanka ter vsi meniji in zaključni zasloni.",
+      "objective": "Igralec lahko skozi slovenski terminalni vmesnik odigra vse stopnje, odklene skine, ponastavi napredek in varno izstopi.",
+      "order": 3,
+      "category": "functional",
+      "estimatedMinutes": 400,
+      "scope": {
+        "inScope": [
+          "ANSI renderer in barvni načini",
+          "Vnos, GameLoop in 60 FPS izris",
+          "Meniji, izbira stopenj in skinov, zaključni zasloni"
+        ],
+        "outOfScope": [
+          "Nove mehanike ali skini",
+          "Zvok",
+          "Spletni vmesnik"
+        ]
+      },
+      "requirementsCovered": [
+        "req-terminal-ui",
+        "req-platform"
+      ],
+      "nfrsCovered": [
+        "nfr-input-latency",
+        "nfr-render",
+        "nfr-accessibility",
+        "nfr-portability"
+      ],
+      "goalsCovered": [
+        "goal-fun",
+        "goal-skins",
+        "goal-csharp"
+      ],
+      "validationCommands": [
+        "dotnet build Kaca.sln",
+        "dotnet test Kaca.sln",
+        "dotnet run --project src/Kaca.Cli"
+      ],
+      "tickets": [
+        {
+          "id": "tkt-ansi-renderer",
+          "epicId": "ep-cli",
+          "ticketNumber": 1,
+          "title": "Implementiraj ANSI renderer z barvnimi načini in HUD",
+          "description": "V Kaca.Cli/Rendering implementiraj ConsoleCapabilities, AnsiTheme in AnsiRenderer. Renderer iz RenderBuffer sestavi celoten zaslon igre: okvir mreže, celice z barvami glede na zaznane barvne zmožnosti (truecolor, 256, 16, brez barv), stransko ploščo s stopnjo, jabolki, točkami, najboljšim rezultatom, aktivnim skinom in stanjem nevarnosti ter vrstico tipk. Zaslon se sestavi v en niz in izpiše v enem klicu, kursor je skrit, ob izhodu pa obnovljen. Pod 64 × 24 znaki se izpiše le slovensko opozorilo.",
+          "ticketType": "implementation",
+          "complexity": "large",
+          "estimatedMinutes": 120,
+          "order": 0,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-ansi-capabilities",
+              "given": "okolje ima COLORTERM=truecolor in TERM=xterm-256color",
+              "when": "ConsoleCapabilities.Detect se izvede",
+              "then": "ColorDepth je TrueColor; za TERM=xterm-256color brez COLORTERM je 256; za TERM=xterm je 16; za TERM=dumb, NO_COLOR=1 ali preusmerjen izhod je None; --ascii ali KACA_ASCII=1 vklopi AsciiMode",
+              "order": 1
+            },
+            {
+              "id": "ac-ansi-colors",
+              "given": "celica ima hex barvo #FFD447",
+              "when": "AnsiRenderer jo izpiše v vsakem načinu",
+              "then": "TrueColor uporabi 38;2;255;212;71, 256 uporabi najbližjo kodo 38;5;n, 16 uporabi najbližjo od 16 osnovnih barv, None pa barvne sekvence ne izpiše",
+              "order": 2
+            },
+            {
+              "id": "ac-ansi-frame",
+              "given": "velikost terminala je najmanj 64 × 24 in igra stopnje 9 teče",
+              "when": "AnsiRenderer sestavi zaslon",
+              "then": "zaslon vsebuje okvir 20 × 20 mreže, vseh 400 celic, stransko ploščo z 'Stopnja 9/9', 'Jabolka', 'Točke', 'Najbolje', imenom skina in stanjem odprtin/Zmaja ter vrstico tipk; sestavljenih je največ 24 vrstic in 64 stolpcev",
+              "order": 3
+            },
+            {
+              "id": "ac-ansi-single-write",
+              "given": "AnsiRenderer izriše zaporedni stanji",
+              "when": "izmeri se število klicev pisanja na TextWriter",
+              "then": "za vsak izris se zgodi natanko en Write klica z celotnim nizom; med izrisi ni utripanja zaradi čiščenja celotnega zaslona",
+              "order": 4
+            },
+            {
+              "id": "ac-ansi-flicker",
+              "given": "igra se izvaja 5 sekund pri 60 FPS na stopnji 9",
+              "when": "opazuje se terminal",
+              "then": "ni opaznega utripanja; kursor je skrit med igro in ponovno prikazan po izhodu ali izjemi",
+              "order": 5
+            },
+            {
+              "id": "ac-ansi-redirected",
+              "given": "izhod je preusmerjen v datoteko ali cev",
+              "when": "AnsiRenderer izriše zaslon",
+              "then": "nobena ANSI escape sekvenca ni izpisana; izpiše se berljiva barvna različica brez barv",
+              "order": 6
+            },
+            {
+              "id": "ac-ansi-small",
+              "given": "velikost terminala je 63 × 24 ali 64 × 23",
+              "when": "AnsiRenderer poskusi izrisati igro",
+              "then": "izriše samo 'Povečaj okno na najmanj 64 × 24 znakov.' (po potrebi počiščeno), ne izriše mreže in vrne rezultat TooSmall",
+              "order": 7
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Implementiraj ConsoleCapabilities z zaznavanjem okoljskih spremenljivk (TERM, COLORTERM, NO_COLOR, KACA_ASCII), preusmerjenega izhoda in velikosti okna.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "Implementiraj preslikavo hex -> 256 in hex -> 16 barv z deterministično formulo in tabelo; dodaj teste za mejne barve.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Implementiraj AnsiTheme (barve UI, glifi okvirja Unicode/ASCII) in AnsiRenderer, ki iz RenderBuffer in HudModel sestavi niz frame-a.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Poskrbi za skrit kursor, alternativni zaslon (če je podprt) in metode Enter/Leave, ki se kličejo v try/finally.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Dodaj preverjanje velikosti okna pred izrisom igre in izpis opozorila po merilu 64 × 24.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "Napiši AnsiRendererTests z navideznim TextWriterjem in primeri za vse barvne načine, ASCII, premajhno okno in preusmerjen izhod.",
+              "order": 6
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Cli/Rendering/ConsoleCapabilities.cs",
+            "src/Kaca.Cli/Rendering/AnsiTheme.cs",
+            "src/Kaca.Cli/Rendering/AnsiRenderer.cs",
+            "tests/Kaca.Tests/Cli/AnsiRendererTests.cs"
+          ],
+          "filesToBeModified": [],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Rendering/RenderBuffer.cs",
+            "src/Kaca.Core/Game/GameSnapshot.cs"
+          ],
+          "guardrails": [
+            "Renderer ne sme poznati pravil igre; prejema le RenderBuffer, GameSnapshot in HudModel.",
+            "Vsi izpisi morajo biti v slovenščini, razen imen tipk in oznak tipk."
+          ],
+          "codeReferences": [],
+          "typeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Rendering/RenderBuffer.cs",
+              "typeName": "RenderBuffer",
+              "description": "Vhod za izris mreže"
+            }
+          ],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-skin-ladder",
+              "context": "Barvni načini in ASCII"
+            },
+            {
+              "blueprintId": "bp-state-machine",
+              "context": "Zasloni med igro"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-render-buffer-skins",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "build"
+            ],
+            "qualityGates": [
+              "Vsi štirje barvni načini so testirani",
+              "Preusmerjen izhod nima ANSI sekvenc",
+              "Premajhno okno vrne TooSmall"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~AnsiRendererTests"
+            ],
+            "coverageTarget": 85
+          }
+        },
+        {
+          "id": "tkt-input-loop",
+          "epicId": "ep-cli",
+          "ticketNumber": 2,
+          "title": "Implementiraj vnos s tipkovnice in 60 FPS igralno zanko",
+          "description": "V Kaca.Cli implementiraj ConsoleInputSource (neblokirajoče branje tipk), KeyMapper (puščice in W/A/S/D -> Direction, P -> pavza, R -> ponovni zagon, Esc -> meni, Enter -> potrditev, Q -> izhod) in GameLoop. Zanka teče pri 60 FPS, medtem ko se GameEngine.Step kliče ob časih, ki jih določa LevelDefinition.SpeedHz. Vnos se registrira v čakalno vrsto takoj, uporabi pa ob naslednjem ticku. Zanka podpira pavzo, ponovni zagon, izhod v meni in čiščenje terminala ob Ctrl+C ali izjemi.",
+          "ticketType": "implementation",
+          "complexity": "large",
+          "estimatedMinutes": 120,
+          "order": 1,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-loop-keymap",
+              "given": "KeyMapper prejme ConsoleKeyInfo za puščico gor, W, A, S, D, P, R, Esc, Enter in Q",
+              "when": "pretvori se v GameCommand",
+              "then": "puščice in W/A/S/D dajo ustrezno smer (W=gor, D=desno, S=dol, A=levo); P=Pause, R=Restart, Esc=Back, Enter=Confirm, Q=Quit; neznana tipka se ignorira",
+              "order": 1
+            },
+            {
+              "id": "ac-loop-register",
+              "given": "igra teče s hitrostjo 4 Hz",
+              "when": "tipka za zavoj je pritisnjena 10 ms po začetku frame-a",
+              "then": "smer je v čakalni vrsti v ≤ 50 ms (najpozneje ob naslednjem 60 FPS frame-u) in se uporabi ob naslednjem ticku; igra ne zamrzne do ticka",
+              "order": 2
+            },
+            {
+              "id": "ac-loop-cadence",
+              "given": "stopnja ima hitrost 4, 6, 8 ali 12 Hz",
+              "when": "GameLoop teče 2 sekundi z nadzorovanim časom",
+              "then": "število izvedenih tickov je 8, 12, 16 oziroma 24 (±1 zaradi zaokroževanja), izrisov pa približno 120",
+              "order": 3
+            },
+            {
+              "id": "ac-loop-pause",
+              "given": "igra teče",
+              "when": "igralec pritisne P, počaka 2 sekundi in ponovno pritisne P",
+              "then": "v času pavze se Tick in položaj kače ne spremenita; po nadaljevanju se igra nadaljuje brez preskoka časa",
+              "order": 4
+            },
+            {
+              "id": "ac-loop-restart",
+              "given": "igra je v stanju GameOver ali pavze",
+              "when": "igralec pritisne R",
+              "then": "stopnja se začne od začetka z istim semenom in izbranim skinom; prejšnji poskus se ne shrani kot dokončan",
+              "order": 5
+            },
+            {
+              "id": "ac-loop-exit",
+              "given": "igra teče",
+              "when": "igralec pritisne Esc ali prejme Ctrl+C",
+              "then": "zanka se konča v ≤ 100 ms, kliče se Leave terminala (kursor viden, barve ponastavljene, surovi način izklopljen) tudi ob izjemi",
+              "order": 6
+            },
+            {
+              "id": "ac-loop-render",
+              "given": "igra teče 1 sekundo",
+              "when": "štejejo se klici AnsiRenderer.Draw",
+              "then": "izvede se približno 60 izrisov (55–65) in poraba CPU brez vnosa ostane pod 10 % enega jedra na referenčnem računalniku",
+              "order": 7
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Implementiraj KeyMapper kot čisto funkcijo ConsoleKeyInfo -> GameCommand in tabelo tipk shrani v enem razredu.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "Implementiraj ConsoleInputSource.Begin/End (skrit kursor, po potrebi surovi način) in TryRead() z uporabo Console.KeyAvailable; vsa platformna odstopanja so v tem razredu.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Implementiraj GameLoop.RunAttemptAsync(engine, renderer, input, options, ct), ki v zanki meri čas s TimeProvider in izrisuje pri 60 FPS.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Ticke razporedi na enakomerne intervale glede na SpeedHz; če frame zamuja, izvedi največ 2 nadoknadna ticka, da se izogneš spirali.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Ob vsakem frame-u preberi vse razpoložljive tipke, smerne ukaze potisni v čakalno vrsto, ob ticku pa engine.Step pokliči z najstarejšo čakajočo smerjo.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "V try/finally poskrbi za Leave; prek Console.CancelKeyPress in CancellationToken obravnavaj Ctrl+C.",
+              "order": 6
+            },
+            {
+              "id": "s7",
+              "text": "Napiši KeyMapperTests in GameLoopTests z navideznim virom časa, vnosa in rendererja.",
+              "order": 7
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Cli/App/GameLoop.cs",
+            "src/Kaca.Cli/App/KeyMapper.cs",
+            "src/Kaca.Cli/Input/ConsoleInputSource.cs",
+            "tests/Kaca.Tests/Cli/KeyMapperTests.cs",
+            "tests/Kaca.Tests/Cli/GameLoopTests.cs"
+          ],
+          "filesToBeModified": [],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Game/GameEngine.cs",
+            "src/Kaca.Core/Levels/LevelDefinition.cs",
+            "src/Kaca.Cli/Rendering/AnsiRenderer.cs"
+          ],
+          "guardrails": [
+            "GameLoop ne sme poznati podrobnosti mehanik; vse odločitve sprejema GameEngine.",
+            "Surovi način terminala in skrit kursor morata biti vedno obnovljena v finally bloku.",
+            "Ne uporabljaj Thread.Sleep za uravnavanje tickov; uporabi TimeProvider."
+          ],
+          "codeReferences": [],
+          "typeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Game/GameEngine.cs",
+              "typeName": "GameEngine",
+              "description": "Kliče se enkrat na tick"
+            },
+            {
+              "filePath": "src/Kaca.Core/Game/GameInput.cs",
+              "typeName": "GameInput",
+              "description": "Vnos v engine"
+            }
+          ],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-state-machine",
+              "context": "Playing in Paused"
+            },
+            {
+              "blueprintId": "bp-architecture",
+              "context": "Povezava GameLoop -> Engine/Renderer"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-ansi-renderer",
+              "type": "requires"
+            },
+            {
+              "ticketId": "tkt-engine-core",
+              "type": "requires"
+            },
+            {
+              "ticketId": "tkt-level-catalog",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "build"
+            ],
+            "qualityGates": [
+              "Cadence zanke je testirana za vse štiri hitrosti",
+              "Pavza in ponovni zagon sta pokrita",
+              "Leave se pokliče ob prekinitvi"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~KeyMapperTests",
+              "dotnet test Kaca.sln --filter FullyQualifiedName~GameLoopTests"
+            ],
+            "coverageTarget": 80
+          }
+        },
+        {
+          "id": "tkt-menus-flow",
+          "epicId": "ep-cli",
+          "ticketNumber": 3,
+          "title": "Sestavi menije, tok stopenj in zaključne zaslone",
+          "description": "Implementiraj Program.cs, AppHost in MenuController z vsemi zasloni iz blueprinta bp-state-machine: glavni meni (Igraj, Stopnje, Skini, Kako igrati, Ponastavi napredek, Izhod), izbiro stopnje 3 × 3, galerijo 10 skinov s predogledi in ključavnicami, zaslon s pravili, potrditev ponastavitve, igralni zaslon prek GameLoopa, pavzo, GameOver, LevelComplete z razkritjem novega skina, končni zaključek in obvestilo o poškodovanem profilu. Program podpira --ascii, --seed <n>, --help in KACA_ASCII=1.",
+          "ticketType": "implementation",
+          "complexity": "xlarge",
+          "estimatedMinutes": 160,
+          "order": 2,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-menu-main",
+              "given": "igra se zažene z veljavnim profilom",
+              "when": "izriše se glavni meni",
+              "then": "prikazanih je natanko šest možnosti slovensko: Igraj, Stopnje, Skini, Kako igrati, Ponastavi napredek, Izhod; izbrana je označena z '>' in ne le z barvo",
+              "order": 1
+            },
+            {
+              "id": "ac-menu-levels",
+              "given": "profil ima odklenjeni stopnji 1 in 2, stopnja 1 je dokončana z 90 točkami, aktivni skin je Zelena",
+              "when": "odpre se Stopnje in pritisne Enter na stopnjo 3",
+              "then": "stopnja 1 je prikazana kot dokončana ('✓', 90), stopnja 2 kot izbirna, stopnje 3–9 kot zaklenjene (oznaka 'Z', v ASCII 'x'); Enter na 3 ne zažene igre in izpiše 'Dokonči stopnjo 2'",
+              "order": 2
+            },
+            {
+              "id": "ac-menu-skins",
+              "given": "profil ima odklenjena skina Zelena in Bakrena",
+              "when": "odpre se Skini",
+              "then": "vseh 10 skinov je prikazanih po nivoju 0–9 s predogledom 6-celične kače; zaklenjeni imajo oznako ključavnice in 'Odkleni z dokončanjem stopnje N', aktivni ima oznako '✓'; izbira zaklenjenega ne spremeni aktivnega, izbira odklenjenega ga takoj shrani",
+              "order": 3
+            },
+            {
+              "id": "ac-menu-complete-first",
+              "given": "stopnja 3 je prvič dokončana",
+              "when": "prikaže se zaslon po zmagi",
+              "then": "najprej se shrani napredek (ProgressionService + SaveAsync), nato se prikažejo rezultat, novi najboljši rezultat, 'Odklenjeno: Zlata' s predogledom in možnosti Naprej, R ter Esc; Naprej zažene stopnjo 4 z izbranim skinom",
+              "order": 4
+            },
+            {
+              "id": "ac-menu-complete-replay",
+              "given": "stopnja 3 je že bila dokončana in skin Zlata že odklenjen",
+              "when": "igralec jo ponovno dokonča",
+              "then": "prikaže se običajen zaslon z rezultatom brez ponovnega razkritja skina; če je rezultat višji, se posodobi 'Najbolje' in shrani",
+              "order": 5
+            },
+            {
+              "id": "ac-menu-gameover",
+              "given": "kača umre na stopnji 5",
+              "when": "prikaže se GameOver",
+              "then": "prikazani so vzrok smrti v slovenščini, pojedena jabolka, rezultat in najboljši rezultat; R začne novo igro, Esc vrne v glavni meni",
+              "order": 6
+            },
+            {
+              "id": "ac-menu-final",
+              "given": "stopnja 9 je prvič dokončana",
+              "when": "prikaže se zaključni zaslon",
+              "then": "prikaže se 'Čestitke, Carska kača!' z razlago, da so vse stopnje in vsi skini odklenjeni, predogled skina Carska in poziv k vrnitvi v meni z Esc; ponovna zmaga na stopnji 9 ne prikaže več prvega zaključka",
+              "order": 7
+            },
+            {
+              "id": "ac-menu-reset",
+              "given": "profil ima napredek",
+              "when": "igralec izbere Ponastavi napredek, potrdi z Enter in nato prekliče z Esc; nato ponovi in potrdi",
+              "then": "ob preklicu profil ostane nespremenjen; ob potrditvi se ustvari začetni profil, shrani in vsi meniji takoj kažejo le stopnjo 1 in skin Zelena",
+              "order": 8
+            },
+            {
+              "id": "ac-menu-startup",
+              "given": "igra se zažene z argumenti --ascii --seed 42 ali KACA_ASCII=1",
+              "when": "Program obdela argumente",
+              "then": "vklopi se ASCII način, seme 42 se uporabi za hrano, --help izpiše uporabo in konča z 0, neznan argument izpiše napako in konča z 2; brez argumentov se uporabi naključno seme",
+              "order": 9
+            },
+            {
+              "id": "ac-menu-corrupt-notice",
+              "given": "profil je bil poškodovan in obnovljen",
+              "when": "odpre se glavni meni",
+              "then": "v nogi menija je vidno opozorilo 'Prejšnji napredek je bil poškodovan; ustvarjen je nov profil.' in ime varnostne kopije, igra pa teče naprej",
+              "order": 10
+            },
+            {
+              "id": "ac-menu-tests",
+              "given": "vsi zasloni se zaženejo z InMemoryProgressStore, navideznim vnosom in navideznim časom",
+              "when": "izvede se celoten tok od glavnega menija do končnega zaključka",
+              "then": "noben test ne potrebuje pravega terminala; vsi prehodi iz bp-state-machine so pokriti",
+              "order": 11
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Implementiraj Program.cs z razčlenjevanjem argumentov (--ascii, --seed, --help), ustvarjanjem JsonProgressStore in zagonom AppHost.RunAsync.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "Implementiraj AppHost, ki naloži profil, ob CorruptionRecovered pripravi opozorilo, zazna zmožnosti terminala in vodi najvišji nivo menijev.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Implementiraj MenuController kot čist upravljalnik stanj (glavni meni, izbira stopnje, skini, pravila, potrditev ponastavitve), ki prejema abstrahirani vnos in vrne naslednje stanje.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Implementiraj zaslone igre: zagon GameLoopa za izbrano stopnjo, pavza, GameOver, LevelComplete z razkritjem skina, končni zaključek; vsak dogodek LevelCompleted pelji skozi ProgressionService in SaveAsync.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Implementiraj predogled skina (6 celic) in oznake zaklenjenosti v Unicode ter ASCII načinu; barve uporabi iz AnsiRendererjeve palete.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "Poveži tipke iz KeyMapperja z navigacijo (puščice/WASD, Enter, Esc) in poskrbi, da je izbira označena z znakom, ne samo z barvo.",
+              "order": 6
+            },
+            {
+              "id": "s7",
+              "text": "Napiši MenuControllerTests in AppHostTests z InMemoryProgressStore in navideznim vnosom; pokrij celoten tok do končnega zaključka in ponastavitev.",
+              "order": 7
+            }
+          ],
+          "filesToBeCreated": [
+            "src/Kaca.Cli/Program.cs",
+            "src/Kaca.Cli/App/AppHost.cs",
+            "src/Kaca.Cli/App/MenuController.cs",
+            "tests/Kaca.Tests/Cli/MenuControllerTests.cs",
+            "tests/Kaca.Tests/Cli/AppHostTests.cs"
+          ],
+          "filesToBeModified": [
+            "src/Kaca.Cli/App/GameLoop.cs",
+            "src/Kaca.Cli/Rendering/AnsiRenderer.cs"
+          ],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "src/Kaca.Core/Progression/ProgressionService.cs",
+            "src/Kaca.Core/Progression/IProgressStore.cs",
+            "src/Kaca.Core/Skins/SkinCatalog.cs",
+            "src/Kaca.Core/Levels/LevelCatalog.cs"
+          ],
+          "guardrails": [
+            "Vsak LevelCompleted mora biti shranjen pred prikazom zaslona zmage; ob napaki shranjevanja se prikaže opozorilo, napredek v pomnilniku pa ostane.",
+            "Zaklenjenih stopenj in skinov ni mogoče izbrati z nobeno kombinacijo tipk.",
+            "UI nizi so v slovenščini in ne vsebujejo angleških ostankov."
+          ],
+          "codeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Progression/ProgressionService.cs",
+              "symbol": "ApplyLevelCompleted",
+              "description": "Edini vir odklopov v UI toku"
+            }
+          ],
+          "typeReferences": [
+            {
+              "filePath": "src/Kaca.Core/Progression/IProgressStore.cs",
+              "typeName": "IProgressStore",
+              "description": "Shramba, ki jo AppHost uporablja"
+            }
+          ],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-state-machine",
+              "context": "Vsa stanja in prehodi"
+            },
+            {
+              "blueprintId": "bp-skin-ladder",
+              "context": "Predogledi in oznake"
+            },
+            {
+              "blueprintId": "bp-level-matrix",
+              "context": "Imena stopenj in odklenitve"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-input-loop",
+              "type": "requires"
+            },
+            {
+              "ticketId": "tkt-progression-store",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "e2e",
+              "build"
+            ],
+            "qualityGates": [
+              "Celoten tok od začetnega profila do končnega zaključka je pokrit",
+              "Zaklenjeni elementi niso izbirni",
+              "Ponastavitev in prekinitev sta pokriti"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --filter FullyQualifiedName~MenuControllerTests",
+              "dotnet test Kaca.sln --filter FullyQualifiedName~AppHostTests"
+            ],
+            "coverageTarget": 80
+          }
+        }
+      ]
+    },
+    {
+      "id": "ep-quality",
+      "specificationId": "spec-kaca",
+      "title": "Preverjanje kakovosti, playtest in dostava",
+      "description": "Popolna testna mreža s pokritostjo, ročni playtest vseh stopenj, CI na treh platformah in dokončan README.",
+      "objective": "Igra je avtomatizirano in ročno preverjena, CI je zelen na treh platformah, dokumentacija pa omogoča takojšnji zagon in nadaljnji razvoj.",
+      "order": 4,
+      "category": "verification",
+      "estimatedMinutes": 270,
+      "scope": {
+        "inScope": [
+          "Testna matrika in pokritost",
+          "Ročni playtest in zapis ugotovitev",
+          "GitHub Actions CI in README"
+        ],
+        "outOfScope": [
+          "Nove funkcionalnosti",
+          "Objavljanje na NuGet ali v trgovine",
+          "Trženje"
+        ]
+      },
+      "requirementsCovered": [
+        "req-gameplay",
+        "req-nine-levels",
+        "req-special-mechanics",
+        "req-skins",
+        "req-progression",
+        "req-persistence",
+        "req-terminal-ui",
+        "req-platform"
+      ],
+      "nfrsCovered": [
+        "nfr-maintainability",
+        "nfr-portability",
+        "nfr-render",
+        "nfr-input-latency",
+        "nfr-save-durability",
+        "nfr-accessibility"
+      ],
+      "goalsCovered": [
+        "goal-fun",
+        "goal-quality",
+        "goal-csharp",
+        "goal-skins",
+        "goal-nine-levels"
+      ],
+      "validationCommands": [
+        "dotnet build Kaca.sln -warnaserror",
+        "dotnet test Kaca.sln",
+        "openspec openspec/kaca.oschema.json"
+      ],
+      "tickets": [
+        {
+          "id": "tkt-test-suite",
+          "epicId": "ep-quality",
+          "ticketNumber": 1,
+          "title": "Zapri testno mrežo in preveri pokritost jedra",
+          "description": "Dopolni xUnit testni projekt Kaca.Tests tako, da vsaka zahteva in vsak sprejemni kriterij iz te specifikacije ter vseh ticketov (razen ročnega playtesta) ima avtomatiziran test. Dodaj deterministične teste, potovalni test profila od stopnje 1 do 9, pomožna lažna vira ter nastavitve pokritosti. Pokritost vrstic projekta Kaca.Core mora biti najmanj 85 %.",
+          "ticketType": "verification",
+          "complexity": "large",
+          "estimatedMinutes": 120,
+          "order": 0,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-tests-traceability",
+              "given": "izdela se matrika zahtev in sprejemnih kriterijev iz tega dokumenta",
+              "when": "iščejo se ustrezni testi",
+              "then": "vsak AC iz req-gameplay, req-nine-levels, req-special-mechanics, req-skins, req-progression, req-persistence in req-platform ima najmanj en avtomatiziran test; izjeme so le ročni koraki iz tkt-playtest-balance",
+              "order": 1
+            },
+            {
+              "id": "ac-tests-determinism",
+              "given": "isti scenarij stopnje 9 z istim semenom in 500 koraki se izvede trikrat",
+              "when": "primerjajo se končni snapshoti in dnevnik dogodkov",
+              "then": "vsi trije so enaki; test ne uporablja ure, omrežja ali skupnega stanja med testi",
+              "order": 2
+            },
+            {
+              "id": "ac-tests-journey",
+              "given": "nov profil in InMemoryProgressStore",
+              "when": "simulira se prvo dokončanje stopenj 1–9 z naraščajočimi rezultati",
+              "then": "po vsakem koraku se preverijo odklenjene stopnje in skini; na koncu je 9 dokončanih stopenj, 10 odklenjenih skinov, izbran je lahko skin-carska, ponovni zagon ohrani stanje",
+              "order": 3
+            },
+            {
+              "id": "ac-tests-coverage",
+              "given": "izvede se dotnet test Kaca.sln --collect:\"XPlat Code Coverage\"",
+              "when": "prebere se poročilo coverage.cobertura.xml",
+              "then": "pokritost vrstic za Kaca.Core je najmanj 85 %; izključene so samo generirane datoteke in lastnosti recordov brez logike",
+              "order": 4
+            },
+            {
+              "id": "ac-tests-fast",
+              "given": "testi se zaženejo na referenčnem razvojnem računalniku",
+              "when": "izmeri se trajanje dotnet test Kaca.sln",
+              "then": "vsi testi uspejo v manj kot 30 sekundah in ne zahtevajo dostopa do interneta po obnovitvi paketov",
+              "order": 5
+            },
+            {
+              "id": "ac-tests-catalog-guards",
+              "given": "kdor koli spremeni število stopenj, skinov ali vrstni red v katalogu",
+              "when": "zažene se testna zbirka",
+              "then": "test pade z jasnim sporočilom, da mora biti stopenj natanko 9 in skinov natanko 10",
+              "order": 6
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Izdelaj matriko sledljivosti (zahteva/AC -> test) v docs ali kot komentar v testih; dodaj manjkajoče teste.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "Dodaj DeterminismTests s tremi enakimi teki stopnje 9 (500 korakov) in primerjavo snapshotov.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Dodaj ProgressionJourneyTests z InMemoryProgressStore in celotnim potovanjem od novega profila do vseh 10 skinov.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Dodaj Fakes/FakeRandomSource.cs in po potrebi razširi InMemoryProgressStore.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Nastavi zbiranje pokritosti (coverlet.collector je že v testnem projektu) in preveri, da je pokritost Kaca.Core ≥ 85 %.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "Zaženi celotno zbirko, izmeri trajanje in popravi morebitne počasne ali medsebojno odvisne teste.",
+              "order": 6
+            }
+          ],
+          "filesToBeCreated": [
+            "tests/Kaca.Tests/DeterminismTests.cs",
+            "tests/Kaca.Tests/ProgressionJourneyTests.cs",
+            "tests/Kaca.Tests/Fakes/FakeRandomSource.cs"
+          ],
+          "filesToBeModified": [
+            "tests/Kaca.Tests/Kaca.Tests.csproj"
+          ],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "openspec/kaca.oschema.json",
+            "openspec/openspec-schema.v1.1.json"
+          ],
+          "guardrails": [
+            "Testi ne smejo uporabljati pravega domačega imenika, prave ure ali omrežja.",
+            "Ne oslabi obstoječih testov ali izklopi pravil, da bi dosegel pokritost."
+          ],
+          "codeReferences": [],
+          "typeReferences": [],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-level-matrix",
+              "context": "Normativna pravila za teste"
+            },
+            {
+              "blueprintId": "bp-skin-ladder",
+              "context": "Pričakovane vrednosti skinov"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-menus-flow",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "unit",
+              "integration",
+              "build"
+            ],
+            "qualityGates": [
+              "Vsi testi uspejo",
+              "Pokritost vrstic Kaca.Core ≥ 85 %",
+              "Matrika sledljivosti je popolna"
+            ],
+            "testCommands": [
+              "dotnet test Kaca.sln --collect:\"XPlat Code Coverage\"",
+              "dotnet build Kaca.sln"
+            ],
+            "coverageTarget": 85
+          }
+        },
+        {
+          "id": "tkt-playtest-balance",
+          "epicId": "ep-quality",
+          "ticketNumber": 2,
+          "title": "Ročno preigraj vseh 9 stopenj in potrdi krivuljo težavnosti",
+          "description": "Na zgrajeni igri izvedi strukturiran playtest od svežega profila do konca stopnje 9. Vsako stopnjo odigraj vsaj enkrat uspešno, vpiši število poskusov, vzroke smrti, dosežen rezultat, čas in subjektivno oceno težavnosti 1–10. Preveri tudi ASCII način, barvne načine, pavzo, ponovni zagon, izhod, ponastavitev in okrevanje po poškodovanem profilu. Rezultate zapiši v docs/playtest-checklist.md. Če se parameter stopnje spremeni, se najprej posodobi ta specifikacija (bp-level-matrix in ustrezni testi).",
+          "ticketType": "verification",
+          "complexity": "medium",
+          "estimatedMinutes": 90,
+          "order": 1,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-playtest-sequence",
+              "given": "svež profil, terminal 100 × 32 s truecolor",
+              "when": "igralec odigra stopnje 1–9 po vrstnem redu",
+              "then": "vseh 9 stopenj je prvič dokončanih, vseh 10 skinov je odklenjenih, prikazan je končni zaključek in napredek preživi ponovni zagon igre",
+              "order": 1
+            },
+            {
+              "id": "ac-playtest-difficulty",
+              "given": "za vsako stopnjo je vpisana ocena težavnosti 1–10 in število poskusov",
+              "when": "primejo se ocene od stopnje 1 do 9",
+              "then": "ocene so nepadajoče (vsaka stopnja je ocenjena kot enako ali bolj zahtevna od prejšnje); če ocena pade, je treba parameter prilagoditi in dokumentirati spremembo v specifikaciji",
+              "order": 2
+            },
+            {
+              "id": "ac-playtest-attempts",
+              "given": "vsaka stopnja je ocenjena po najmanj treh poskusih (ali enem uspešnem, če je prvi uspešen)",
+              "when": "zabeležijo se poskusi in vzroki smrti",
+              "then": "nobena stopnja ni ocenjena kot nemogoča (več kot 15 neuspešnih poskusov zapored brez napredka) in nobena smrt ni posledica nerazložljivega pravila ali napake izrisa",
+              "order": 3
+            },
+            {
+              "id": "ac-playtest-skins",
+              "given": "vsi skini so odklenjeni",
+              "when": "vsak skin se izbere in preizkusi na stopnji 1 oziroma v meniju",
+              "then": "vseh 10 predogledov in učinkov je vidnih, ASCII način izriše glife @/o, 256-barvni terminal pa pravilno približa barve",
+              "order": 4
+            },
+            {
+              "id": "ac-playtest-modes",
+              "given": "igra teče v terminalu 100 × 32 in 64 × 24, z in brez truecolor",
+              "when": "preverijo se pavza (P), ponovni zagon (R), vrnitev (Esc), Ctrl+C, premajhno okno in poškodovan profile.json",
+              "then": "vedno se obnovita kursor in terminal, premajhno okno prikaže opozorilo, poškodovan profil se varno shrani kot profile.corrupt-*.json in igra se zažene z novim profilom",
+              "order": 5
+            },
+            {
+              "id": "ac-playtest-record",
+              "given": "playtest je končan",
+              "when": "pregleda se docs/playtest-checklist.md",
+              "then": "vsebuje datum, različico builda, okolje terminala, tabelo 9 stopenj z ocenami in poskusi, opombe o morebitnih prilagoditvah ter podpis izvajalca",
+              "order": 6
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Pripravi docs/playtest-checklist.md s tabelo za 9 stopenj in kontrolnim seznamom iz sprejemnih kriterijev.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "Zgradi Release različico in jo zaženi v terminalu 100 × 32 s truecolor; začni s svežim profilom (KACA_DATA_DIR naj kaže na prazen začasni imenik).",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Odigraj stopnje 1–9, beleži poskuse, vzroke smrti, čas, rezultat in oceno težavnosti; vsako prvo odklenjeno skino preizkusi.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Ponovi ključne preizkuse v 64 × 24 in v ASCII načinu (--ascii) ter preveri 256-barvni terminal brez truecolor.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Preizkusi robne poti: pavza, R, Esc, Ctrl+C, ponastavitev profila, poškodovan profile.json, premajhno okno.",
+              "order": 5
+            },
+            {
+              "id": "s6",
+              "text": "Če je potrebna sprememba parametrov, najprej posodobi bp-level-matrix in pripadajoče teste, nato ponovi playtest in testno zbirko.",
+              "order": 6
+            },
+            {
+              "id": "s7",
+              "text": "Izpolni in shrani docs/playtest-checklist.md.",
+              "order": 7
+            }
+          ],
+          "filesToBeCreated": [
+            "docs/playtest-checklist.md"
+          ],
+          "filesToBeModified": [
+            "openspec/kaca.oschema.json"
+          ],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "openspec/openspec-schema.v1.1.json"
+          ],
+          "guardrails": [
+            "Parametrov stopenj ni dovoljeno spreminjati le v kodi; vsaka sprememba mora najprej priti v specifikacijo in teste.",
+            "Playtest se izvaja samo na lokalnem profilu v začasnem imeniku; ne uporabljaj resničnih uporabniških podatkov."
+          ],
+          "codeReferences": [],
+          "typeReferences": [],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-level-matrix",
+              "context": "Preverjanje težavnosti po stopnjah"
+            },
+            {
+              "blueprintId": "bp-skin-ladder",
+              "context": "Vizualni preizkus skinov"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-test-suite",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "e2e"
+            ],
+            "qualityGates": [
+              "Vseh 9 stopenj je ročno dokončanih v enem zaporedju",
+              "Ocene težavnosti so nepadajoče",
+              "Vsi skini in robne poti so preverjeni"
+            ],
+            "testCommands": [
+              "dotnet run --project src/Kaca.Cli -c Release"
+            ]
+          }
+        },
+        {
+          "id": "tkt-ci-docs",
+          "epicId": "ep-quality",
+          "ticketNumber": 3,
+          "title": "Dodaj .NET CI in dopolni README z navodili za zagon",
+          "description": "Ustvari .github/workflows/dotnet-ci.yml z matriko operacijskih sistemov in koraki restore/build/test, pri čemer build teče z -warnaserror. Obstoječi workflow validate-openspec.yml mora ostati zelen. README.md dopolni z navodili za zagon, tipkami, potekom igre, tabelo stopenj in skinov, potjo do shrambe, ASCII načinom, semenom in čiščenjem. README mora jasno ločevati med stanjem predloga in stanjem implementacije.",
+          "ticketType": "implementation",
+          "complexity": "medium",
+          "estimatedMinutes": 60,
+          "order": 2,
+          "acceptanceCriteria": [
+            {
+              "id": "ac-ci-workflow",
+              "given": "na vejo main se potisne commit ali se odpre pull request",
+              "when": "sproži se GitHub Actions",
+              "then": "tečejo trije jobi build/test na ubuntu-latest, windows-latest in macos-latest z .NET SDK 10.0.x; vsak izvede dotnet restore, dotnet build Kaca.sln -warnaserror --no-restore in dotnet test Kaca.sln --no-build; vsi uspejo",
+              "order": 1
+            },
+            {
+              "id": "ac-ci-openspec",
+              "given": "vsak push ali pull request",
+              "when": "sproži se validate-openspec.yml",
+              "then": "OpenSpec dokument je preverjen z istim schemom kot lokalno in job uspe",
+              "order": 2
+            },
+            {
+              "id": "ac-ci-permissions",
+              "given": "workflow datoteka se pregleda",
+              "when": "preverijo se pravice in pinning",
+              "then": "workflow ima permissions: contents: read, uporablja uradne actions/checkout in actions/setup-dotnet ter ne izpisuje skrivnosti",
+              "order": 3
+            },
+            {
+              "id": "ac-docs-readme",
+              "given": "README.md se odpre na GitHubu",
+              "when": "pregledajo se razdelki",
+              "then": "vsebuje stanje predloga, hitri zagon dotnet run --project src/Kaca.Cli -c Release, tipke (puščice/WASD, P, R, Esc, Enter), opis 9 stopenj in 10 skinov z odklenitvami, pot shrambe po platformah, KACA_DATA_DIR, --seed, --ascii in KACA_ASCII, ter ukaze za build, test in preverjanje OpenSpec",
+              "order": 4
+            },
+            {
+              "id": "ac-docs-status",
+              "given": "implementacija je končana",
+              "when": "README in specifikacija se primerjata s stanjem kode",
+              "then": "README ne trdi več, da igra še ni implementirana, status v openspec/kaca.oschema.json pa je posodobljen skladno z dogovorjeno vrednostjo (npr. implemented)",
+              "order": 5
+            }
+          ],
+          "implementationSteps": [
+            {
+              "id": "s1",
+              "text": "Ustvari .github/workflows/dotnet-ci.yml z jobom build-test in matriko ubuntu-latest, windows-latest, macos-latest.",
+              "order": 1
+            },
+            {
+              "id": "s2",
+              "text": "V jobu uporabi actions/checkout@v4, actions/setup-dotnet@v4 z dotnet-version 10.0.x ter korake restore, build z -warnaserror in test.",
+              "order": 2
+            },
+            {
+              "id": "s3",
+              "text": "Dopolni README.md z razdelki: Kaj je to, Hitri zagon, Tipke in potek igre, Stopnje, Skini, Shramba in varnostne kopije, ASCII in barve, Preverjanje kakovosti, Struktura repozitorija.",
+              "order": 3
+            },
+            {
+              "id": "s4",
+              "text": "Posodobi status v openspec/kaca.oschema.json in po potrebi README-jev opis stanja.",
+              "order": 4
+            },
+            {
+              "id": "s5",
+              "text": "Potisni spremembe in preveri, da sta oba workflowa zelena na GitHubu.",
+              "order": 5
+            }
+          ],
+          "filesToBeCreated": [
+            ".github/workflows/dotnet-ci.yml"
+          ],
+          "filesToBeModified": [
+            ".github/workflows/validate-openspec.yml",
+            "README.md",
+            "openspec/kaca.oschema.json"
+          ],
+          "filesToBeDeleted": [],
+          "filesToBeReferenced": [
+            "Kaca.sln",
+            "Directory.Build.props",
+            "src/Kaca.Cli/Program.cs"
+          ],
+          "guardrails": [
+            "Workflow ne sme vsebovati skrivnosti ali pisati po repozitoriju.",
+            "README mora ostati v slovenščini in ne sme obetati funkcij, ki niso v specifikaciji."
+          ],
+          "codeReferences": [],
+          "typeReferences": [],
+          "blueprintReferences": [
+            {
+              "blueprintId": "bp-adr-terminal",
+              "context": "Tehnološke odločitve, ki jih README povzema"
+            },
+            {
+              "blueprintId": "bp-skin-ladder",
+              "context": "Tabela skinov v README"
+            }
+          ],
+          "dependencies": [
+            {
+              "ticketId": "tkt-playtest-balance",
+              "type": "requires"
+            }
+          ],
+          "testSpecification": {
+            "testTypes": [
+              "build",
+              "integration"
+            ],
+            "qualityGates": [
+              "Workflow je zelen na vseh treh platformah",
+              "README vsebuje vse zahtevane razdelke",
+              "OpenSpec validacija ostane zelena"
+            ],
+            "testCommands": [
+              "dotnet build Kaca.sln -warnaserror",
+              "dotnet test Kaca.sln",
+              "openspec openspec/kaca.oschema.json"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "estimatedMinutes": 1760,
+  "epicTargets": {
+    "foundation": 1,
+    "functional": 3,
+    "nonFunctional": 0,
+    "verification": 1
+  }
+}
