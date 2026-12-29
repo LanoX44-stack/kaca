@@ -4,7 +4,7 @@
   "projectId": "proj-kaca",
   "title": "Kača: Kraljevska pot",
   "description": "Predlog terminalne igre kača v C# (.NET 10) z devetimi stopnjami naraščajoče težavnosti in desetimi vizualnimi skini, od katerih devet je mogoče odkleniti z dokončanjem stopenj. Dokument je izvršljiva OpenSpec v1.1 specifikacija, ne še implementirana igra.",
-  "status": "planning",
+  "status": "implemented",
   "background": "Klasična kača je majhna, a vsebinsko bogata igra: primerna je za sprinta, kjer se jedro razvija deterministično in testno vodeno. Uporabnik želi predlog, ki v GitHubu služi kot skupni vir resnice za implementacijo v C#. Devet stopenj mora ponujati jasno krivuljo težavnosti, skini pa morajo biti nagrada za napredek, ne kozmetična trgovina. OpenSpec v1.1 opisuje cilje, zahteve, tehnične odločitve, blueprinte in razčlenjene karte (tickets) z odvisnostmi, sprejemnimi kriteriji in testnimi vrati, da lahko izvajalec ali AI-agent delo prevzame brez dodatnega ustnega konteksta.",
   "goals": [
     {
