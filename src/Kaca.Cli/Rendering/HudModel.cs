@@ -26,6 +26,16 @@ public sealed record HudModel
 
     public bool Paused { get; init; }
 
+    public GamePhase Phase { get; init; } = GamePhase.Playing;
+
+    public DeathCause DeathCause { get; init; } = DeathCause.None;
+
+    public int Tick { get; init; }
+
+    public Position Head { get; init; }
+
+    public bool IsGameOver => Phase == GamePhase.GameOver;
+
     public bool FogEnabled { get; init; }
 
     public string? VentStatus { get; init; }
@@ -33,6 +43,21 @@ public sealed record HudModel
     public string? DragonStatus { get; init; }
 
     public string? Notice { get; init; }
+
+    public static string DescribeDeathCause(DeathCause cause)
+    {
+        return cause switch
+        {
+            DeathCause.Wall => "trk v rob",
+            DeathCause.Self => "ugriz v lastno telo",
+            DeathCause.Rock => "trk v skalo",
+            DeathCause.PortalBlocked => "blokiran portal",
+            DeathCause.FireVent => "ognjena odprtina",
+            DeathCause.GuardCollision => "trk s stražarjem",
+            DeathCause.DragonCollision => "trk z Zmajem",
+            _ => "neznan vzrok",
+        };
+    }
 
     public static HudModel FromSnapshot(
         GameSnapshot snapshot,
@@ -75,6 +100,10 @@ public sealed record HudModel
             BestScore = bestScore,
             SkinName = skin.Name,
             Paused = paused,
+            Phase = snapshot.Phase,
+            DeathCause = snapshot.DeathCause,
+            Tick = snapshot.Tick,
+            Head = snapshot.Head,
             FogEnabled = snapshot.Definition.Mechanics.Fog,
             VentStatus = ventStatus,
             DragonStatus = dragonStatus,

@@ -271,6 +271,13 @@ public sealed class AnsiRenderer : IGameRenderer
             lines.Add(Colorize(FitPlain("PAVZA - P za nadaljevanje", panelWidth), AnsiTheme.SelectedColor, bold: true));
         }
 
+        if (hud.IsGameOver)
+        {
+            lines.Add(Colorize(FitPlain("KONEC IGRE", panelWidth), AnsiTheme.ErrorColor, bold: true));
+            lines.Add(Colorize(FitPlain($"Vzrok: {HudModel.DescribeDeathCause(hud.DeathCause)}", panelWidth), AnsiTheme.ErrorColor));
+            lines.Add(Colorize(FitPlain("R: ponovni zagon  Esc: meni", panelWidth), AnsiTheme.TextColor));
+        }
+
         if (!string.IsNullOrWhiteSpace(hud.Notice))
         {
             lines.Add(Colorize(FitPlain(hud.Notice, panelWidth), AnsiTheme.WarningColor));
