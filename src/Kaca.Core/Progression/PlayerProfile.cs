@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Kaca.Core.Progression;
 
@@ -9,18 +10,25 @@ public sealed record PlayerProfile
     public const int FirstLevel = 1;
     public const string StartingSkinId = "skin-zelena";
 
+    [JsonPropertyName("schemaVersion")]
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
+    [JsonPropertyName("completedLevels")]
     public ImmutableHashSet<int> CompletedLevels { get; init; } = ImmutableHashSet<int>.Empty;
 
+    [JsonPropertyName("bestScores")]
     public ImmutableDictionary<int, int> BestScores { get; init; } = ImmutableDictionary<int, int>.Empty;
 
+    [JsonPropertyName("unlockedLevels")]
     public ImmutableHashSet<int> UnlockedLevels { get; init; } = ImmutableHashSet.Create(FirstLevel);
 
+    [JsonPropertyName("unlockedSkins")]
     public ImmutableHashSet<string> UnlockedSkins { get; init; } = ImmutableHashSet.Create(StartingSkinId);
 
+    [JsonPropertyName("selectedSkin")]
     public string SelectedSkinId { get; init; } = StartingSkinId;
 
+    [JsonPropertyName("updatedAtUtc")]
     public DateTimeOffset UpdatedAtUtc { get; init; } = default;
 
     public static PlayerProfile CreateNew(DateTimeOffset updatedAtUtc = default) => new() { UpdatedAtUtc = updatedAtUtc };

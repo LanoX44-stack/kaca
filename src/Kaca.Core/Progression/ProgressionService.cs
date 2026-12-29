@@ -80,15 +80,17 @@ public static class ProgressionService
         if (firstCompletion)
         {
             var nextLevel = UnlockRules.NextUnlockedLevel(levelNumber);
-            if (nextLevel is { } unlockedLevel && unlockedLevels.Add(unlockedLevel))
+            if (nextLevel is { } unlockedLevel && !unlockedLevels.Contains(unlockedLevel))
             {
+                unlockedLevels = unlockedLevels.Add(unlockedLevel);
                 newlyUnlockedLevels.Add(unlockedLevel);
                 messages.Add($"Odklenjena stopnja {unlockedLevel}: {LevelCatalog.Get(unlockedLevel).Name}");
             }
 
             var skin = UnlockRules.SkinForLevel(levelNumber);
-            if (skin is not null && unlockedSkins.Add(skin.Id))
+            if (skin is not null && !unlockedSkins.Contains(skin.Id))
             {
+                unlockedSkins = unlockedSkins.Add(skin.Id);
                 newlyUnlockedSkins.Add(skin.Id);
                 messages.Add($"Odklenjen skin: {skin.Name}");
             }
