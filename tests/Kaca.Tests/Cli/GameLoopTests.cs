@@ -390,6 +390,10 @@ public sealed class GameLoopTests
 
         public void Leave() => LeaveCount++;
 
+        public void DrawText(TextScreen screen)
+        {
+        }
+
         public RenderResult Draw(RenderBuffer buffer, HudModel hud)
         {
             if (ThrowOnDraw)

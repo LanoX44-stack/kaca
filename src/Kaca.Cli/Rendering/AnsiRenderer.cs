@@ -12,7 +12,10 @@ public enum RenderResult
     TooSmall = 1,
 }
 
-/// <summary>Vmesnik, ki ga igralna zanka potrebuje za izris posameznega frame-a.</summary>
+/// <summary>Preprost zaslon z naslovom, vrsticami in nogo (meniji, zaključki).</summary>
+public sealed record TextScreen(string Title, IReadOnlyList<string> Lines, string? Footer = null);
+
+/// <summary>Vmesnik, ki ga igralna zanka in meniji potrebujejo za izris.</summary>
 public interface IGameRenderer
 {
     void Enter();
@@ -20,6 +23,8 @@ public interface IGameRenderer
     void Leave();
 
     RenderResult Draw(RenderBuffer buffer, HudModel hud);
+
+    void DrawText(TextScreen screen);
 }
 
 /// <summary>
@@ -47,7 +52,7 @@ public sealed class AnsiRenderer : IGameRenderer
     private readonly TextWriter _output;
     private readonly ConsoleCapabilities _capabilities;
     private readonly AnsiTheme _theme;
-    private bool _entered;
+    private int _enterDepth;
 
     public AnsiRenderer(TextWriter? output = null, ConsoleCapabilities? capabilities = null)
     {
@@ -62,13 +67,8 @@ public sealed class AnsiRenderer : IGameRenderer
 
     public void Enter()
     {
-        if (_entered)
-        {
-            return;
-        }
-
-        _entered = true;
-        if (_capabilities.UseAnsi)
+        _enterDepth++;
+        if (_enterDepth == 1 && _capabilities.UseAnsi)
         {
             _output.Write("\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H");
         }
@@ -76,16 +76,52 @@ public sealed class AnsiRenderer : IGameRenderer
 
     public void Leave()
     {
-        if (!_entered)
+        if (_enterDepth == 0)
         {
             return;
         }
 
-        _entered = false;
-        if (_capabilities.UseAnsi)
+        _enterDepth--;
+        if (_enterDepth == 0 && _capabilities.UseAnsi)
         {
             _output.Write("\x1b[0m\x1b[?25h\x1b[?1049l");
         }
+    }
+
+    public void DrawText(TextScreen screen)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+
+        var builder = new StringBuilder();
+        if (_capabilities.UseAnsi)
+        {
+            builder.Append("\x1b[2J\x1b[H");
+        }
+
+        var newLine = _capabilities.UseAnsi ? "\n" : Environment.NewLine;
+        builder.Append(Colorize(screen.Title, AnsiTheme.TitleColor, bold: true)).Append(newLine);
+        builder.Append(newLine);
+        foreach (var line in screen.Lines)
+        {
+            var selected = line.StartsWith(">", StringComparison.Ordinal);
+            builder.Append(selected
+                ? Colorize(line, AnsiTheme.SelectedColor, bold: true)
+                : Colorize(line, AnsiTheme.TextColor)).Append(newLine);
+        }
+
+        if (!string.IsNullOrWhiteSpace(screen.Footer))
+        {
+            builder.Append(newLine);
+            builder.Append(Colorize(screen.Footer, AnsiTheme.MutedColor)).Append(newLine);
+        }
+
+        if (!_capabilities.UseAnsi)
+        {
+            builder.Append(Environment.NewLine);
+        }
+
+        // Celoten zaslon v enem samem pisanju; brez utripanja.
+        _output.Write(builder.ToString());
     }
 
     public RenderResult Draw(RenderBuffer buffer, HudModel hud)

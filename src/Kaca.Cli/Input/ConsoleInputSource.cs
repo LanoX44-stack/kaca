@@ -20,7 +20,7 @@ public interface IInputSource
 public sealed class ConsoleInputSource : IInputSource, IDisposable
 {
     private readonly CancellationTokenSource _cancellation = new();
-    private bool _active;
+    private int _beginDepth;
     private bool _hooked;
     private bool _cursorHidden;
 
@@ -32,12 +32,11 @@ public sealed class ConsoleInputSource : IInputSource, IDisposable
 
     public void Begin()
     {
-        if (_active)
+        _beginDepth++;
+        if (_beginDepth > 1)
         {
             return;
         }
-
-        _active = true;
 
         try
         {
@@ -65,12 +64,16 @@ public sealed class ConsoleInputSource : IInputSource, IDisposable
 
     public void End()
     {
-        if (!_active)
+        if (_beginDepth == 0)
         {
             return;
         }
 
-        _active = false;
+        _beginDepth--;
+        if (_beginDepth > 0)
+        {
+            return;
+        }
 
         if (_hooked)
         {
