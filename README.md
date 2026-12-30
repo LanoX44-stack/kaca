@@ -76,17 +76,17 @@ prvič odklenjen) novo odklenjen skina s predogledom; stopnja 9 prvič pa poudar
 
 | # | Stopnja | Mreža | Hitrost | Jabolka | Robovi | Blokade | Mehanika |
 |---|---------|-------|---------|---------|--------|---------|----------|
-| 1 | Mladi travnik | 10×10 | 4 Hz | 5 | ovije | 0 | Brez ovir; robovi ovijejo |
-| 2 | Sadovnjak | 12×12 | 5 Hz | 7 | ovije | 4 | 4 skale; robovi ovijejo |
-| 3 | Kameniti most | 14×14 | 6 Hz | 9 | trdi | 8 | 8 skal; trdi robovi |
-| 4 | Vrtinci | 14×14 | 7 Hz | 10 | trdi | 8 | 8 skal; 2 para portalov |
-| 5 | Nočni gozd | 16×16 | 8 Hz | 11 | trdi | 10 | 10 skal; megla (Manhattan ≤ 4) |
-| 6 | Ledena trdnjava | 16×16 | 9 Hz | 12 | trdi | 10 | 10 skal; 20 ledenih plošč (5 blokov 2×2) |
-| 7 | Ognjeni rudnik | 18×18 | 10 Hz | 13 | trdi | 12 | 12 skal; 3 ognjene odprtine (cikel 24 tickov) |
-| 8 | Kraljevi labirint | 18×18 | 11 Hz | 14 | trdi | 24 | 24 zidov labirinta; 2 stražarja na 10-poljskih zankah |
-| 9 | Zmajev prestol | 20×20 | 12 Hz | 16 | trdi | 20 | 20 skal; 2 para portalov; 3 ognjene odprtine; Zmaj (dolžina 4, vsak 2. tick) |
+| 1 | Mladi travnik | 10×10 | 6 Hz | 6 | ovije | 0 | Brez ovir; robovi ovijejo |
+| 2 | Sadovnjak | 12×12 | 7 Hz | 8 | ovije | 8 | 8 skal; robovi ovijejo |
+| 3 | Kameniti most | 14×14 | 8 Hz | 10 | trdi | 12 | 12 skal; trdi robovi |
+| 4 | Vrtinci | 14×14 | 9 Hz | 11 | trdi | 10 | 10 skal; 2 para portalov |
+| 5 | Nočni gozd | 16×16 | 10 Hz | 12 | trdi | 14 | 14 skal; megla (Manhattan ≤ 4) |
+| 6 | Ledena trdnjava | 16×16 | 11 Hz | 14 | trdi | 14 | 14 skal; 20 ledenih plošč (5 blokov 2×2) |
+| 7 | Ognjeni rudnik | 18×18 | 12 Hz | 15 | trdi | 16 | 16 skal; 3 ognjene odprtine (cikel 24 tickov) |
+| 8 | Kraljevi labirint | 18×18 | 13 Hz | 16 | trdi | 24 | 24 zidov labirinta; 2 stražarja na 10-poljskih zankah |
+| 9 | Zmajev prestol | 20×20 | 14 Hz | 21 | trdi | 24 | 24 skal; 2 para portalov; 3 ognjene odprtine; Zmaj (dolžina 4, vsak 2. tick) |
 
-Skupaj je v vseh stopnjah **97 jabolk**.
+Skupaj je v vseh stopnjah **113 jabolk**.
 
 ## Skini in odklepanje
 

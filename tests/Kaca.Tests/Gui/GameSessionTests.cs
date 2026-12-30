@@ -1,4 +1,5 @@
 using Kaca.Core.Game;
+using Kaca.Core.Levels;
 using Kaca.Core.Skins;
 using Kaca.Gui;
 
@@ -12,14 +13,15 @@ public sealed class GameSessionTests
     public void Advance_PoHitrostiStopnje_PremakneKacoZaEnKorak()
     {
         var session = new GameSession(level: 1, seed: 7, StartingSkin, bestScore: null);
+        var interval = session.TickInterval;
         var startHead = session.Snapshot.Head;
 
-        session.Advance(0.24, out var completedBefore);
+        session.Advance(interval * 0.96, out var completedBefore);
         Assert.False(completedBefore);
         Assert.Equal(0, session.Snapshot.Tick);
         Assert.Equal(startHead, session.Snapshot.Head);
 
-        session.Advance(0.02, out var completedAfter);
+        session.Advance(interval * 0.08, out var completedAfter);
         Assert.False(completedAfter);
         Assert.Equal(1, session.Snapshot.Tick);
         Assert.NotEqual(startHead, session.Snapshot.Head);
@@ -50,7 +52,7 @@ public sealed class GameSessionTests
 
         session.TogglePause();
         Assert.False(session.Paused);
-        session.Advance(0.25, out _);
+        session.Advance(session.TickInterval * 1.05, out _);
         Assert.Equal(1, session.Snapshot.Tick);
     }
 
@@ -58,9 +60,10 @@ public sealed class GameSessionTests
     public void Restart_PoPavzi_VrneIstiZacetek()
     {
         var session = new GameSession(level: 1, seed: 7, StartingSkin, bestScore: null);
+        var interval = session.TickInterval;
         var initialSnake = session.Snapshot.Snake;
-        session.Advance(0.25, out _);
-        session.Advance(0.25, out _);
+        session.Advance(interval * 1.05, out _);
+        session.Advance(interval, out _);
         Assert.Equal(2, session.Snapshot.Tick);
 
         session.Restart();
@@ -77,7 +80,8 @@ public sealed class GameSessionTests
     public void TickInterval_UstrezaHitrostiStopnje()
     {
         var session = new GameSession(level: 7, seed: 1, StartingSkin, bestScore: null);
-        Assert.Equal(0.1, session.TickInterval, precision: 9);
+        Assert.Equal(1.0 / LevelCatalog.Get(7).SpeedHz, session.TickInterval, precision: 9);
+        Assert.Equal(12, LevelCatalog.Get(7).SpeedHz);
         Assert.Equal(0, session.Snapshot.Tick);
     }
 }

@@ -110,7 +110,7 @@ public sealed class AnsiRendererTests
 
         Assert.Contains("Stopnja 9/9", frame);
         Assert.Contains("Zmajev prestol", frame);
-        Assert.Contains("Jabolka: 0/16", frame);
+        Assert.Contains("Jabolka: 0/21", frame);
         Assert.Contains("Točke: 0", frame);
         Assert.Contains("Najbolje: 1200", frame);
         Assert.Contains("Skin: Zlata", frame);

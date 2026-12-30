@@ -76,35 +76,35 @@ public sealed class GuardsTests
             layout,
             apple: new Position(16, 16),
             snake: [new Position(9, 9), new Position(8, 9), new Position(7, 9)],
-            tick: 21);
+            tick: 25);
         var engine = new GameEngine(definition, layout, new SeededRandomSource(definition.LayoutSeed));
         engine.Reset(state);
 
-        var at22 = engine.Step(GameInput.None);
-        Assert.Equal(22, at22.Snapshot.Tick);
-        Assert.Equal(GamePhase.Playing, at22.Snapshot.Phase);
-        Assert.Equal(new Position(10, 9), at22.Snapshot.Head);
-        Assert.All(at22.Snapshot.Guards, g => Assert.Equal(0, g.Index));
-        Assert.Equal(MazeTemplates.Level8LoopA[0], at22.Snapshot.Guards[0].Position);
-        Assert.Equal(MazeTemplates.Level8LoopB[0], at22.Snapshot.Guards[1].Position);
+        var at26 = engine.Step(GameInput.None);
+        Assert.Equal(26, at26.Snapshot.Tick);
+        Assert.Equal(GamePhase.Playing, at26.Snapshot.Phase);
+        Assert.Equal(new Position(10, 9), at26.Snapshot.Head);
+        Assert.All(at26.Snapshot.Guards, g => Assert.Equal(0, g.Index));
+        Assert.Equal(MazeTemplates.Level8LoopA[0], at26.Snapshot.Guards[0].Position);
+        Assert.Equal(MazeTemplates.Level8LoopB[0], at26.Snapshot.Guards[1].Position);
 
-        var at23 = engine.Step(GameInput.None);
-        Assert.Equal(23, at23.Snapshot.Tick);
-        Assert.Equal(GamePhase.Playing, at23.Snapshot.Phase);
-        Assert.Equal(new Position(11, 9), at23.Snapshot.Head);
-        Assert.All(at23.Snapshot.Guards, g => Assert.Equal(1, g.Index));
-        Assert.Equal(MazeTemplates.Level8LoopA[1], at23.Snapshot.Guards[0].Position);
-        Assert.Equal(MazeTemplates.Level8LoopB[1], at23.Snapshot.Guards[1].Position);
+        var at27 = engine.Step(GameInput.None);
+        Assert.Equal(27, at27.Snapshot.Tick);
+        Assert.Equal(GamePhase.Playing, at27.Snapshot.Phase);
+        Assert.Equal(new Position(11, 9), at27.Snapshot.Head);
+        Assert.All(at27.Snapshot.Guards, g => Assert.Equal(1, g.Index));
+        Assert.Equal(MazeTemplates.Level8LoopA[1], at27.Snapshot.Guards[0].Position);
+        Assert.Equal(MazeTemplates.Level8LoopB[1], at27.Snapshot.Guards[1].Position);
 
-        var at24 = engine.Step(GameInput.TurnTo(Direction.Up));
-        Assert.Equal(GamePhase.Playing, at24.Snapshot.Phase);
-        Assert.All(at24.Snapshot.Guards, g => Assert.Equal(1, g.Index));
+        var at28 = engine.Step(GameInput.TurnTo(Direction.Up));
+        Assert.Equal(GamePhase.Playing, at28.Snapshot.Phase);
+        Assert.All(at28.Snapshot.Guards, g => Assert.Equal(1, g.Index));
 
-        var at25 = engine.Step(GameInput.TurnTo(Direction.Right));
-        Assert.Equal(GamePhase.Playing, at25.Snapshot.Phase);
-        Assert.All(at25.Snapshot.Guards, g => Assert.Equal(2, g.Index));
-        Assert.Equal(MazeTemplates.Level8LoopA[2], at25.Snapshot.Guards[0].Position);
-        Assert.Equal(MazeTemplates.Level8LoopB[2], at25.Snapshot.Guards[1].Position);
+        var at29 = engine.Step(GameInput.TurnTo(Direction.Right));
+        Assert.Equal(GamePhase.Playing, at29.Snapshot.Phase);
+        Assert.All(at29.Snapshot.Guards, g => Assert.Equal(2, g.Index));
+        Assert.Equal(MazeTemplates.Level8LoopA[2], at29.Snapshot.Guards[0].Position);
+        Assert.Equal(MazeTemplates.Level8LoopB[2], at29.Snapshot.Guards[1].Position);
     }
 
     [Fact]

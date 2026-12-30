@@ -158,37 +158,37 @@ public sealed class DragonAITests
             layout,
             apple: appleBefore,
             snake: [new Position(10, 10), new Position(9, 10), new Position(8, 10)],
-            tick: 11);
+            tick: 13);
         var engine = new GameEngine(definition, layout, new SeededRandomSource(1));
         engine.Reset(state);
 
-        var at12 = engine.Step(GameInput.None);
-        Assert.Equal(12, at12.Snapshot.Tick);
-        Assert.Equal(dragonStart.ToArray(), at12.Snapshot.Dragon.Segments.ToArray());
-        Assert.Equal(Direction.Left, at12.Snapshot.Dragon.Direction);
-
-        var at13 = engine.Step(GameInput.None);
-        Assert.Equal(13, at13.Snapshot.Tick);
-        Assert.Equal(dragonStart.ToArray(), at13.Snapshot.Dragon.Segments.ToArray());
-
         var at14 = engine.Step(GameInput.None);
         Assert.Equal(14, at14.Snapshot.Tick);
-        Assert.Equal(
-            new[] { new Position(15, 18), new Position(16, 18), new Position(17, 18), new Position(18, 18) },
-            at14.Snapshot.Dragon.Segments.ToArray());
+        Assert.Equal(dragonStart.ToArray(), at14.Snapshot.Dragon.Segments.ToArray());
         Assert.Equal(Direction.Left, at14.Snapshot.Dragon.Direction);
-        Assert.Equal(4, at14.Snapshot.Dragon.Length);
-        Assert.Contains(at14.Events, e => e is DragonStoleApple);
-        Assert.Contains(at14.Events, e => e is FoodSpawned);
-        Assert.Equal(0, at14.Snapshot.ApplesEaten);
-        Assert.Equal(0, at14.Snapshot.Score);
-        Assert.NotNull(at14.Snapshot.Apple);
-        Assert.NotEqual(appleBefore, at14.Snapshot.Apple);
 
         var at15 = engine.Step(GameInput.None);
         Assert.Equal(15, at15.Snapshot.Tick);
-        Assert.Equal(at14.Snapshot.Dragon.Segments.ToArray(), at15.Snapshot.Dragon.Segments.ToArray());
-        Assert.Equal(GamePhase.Playing, at15.Snapshot.Phase);
+        Assert.Equal(dragonStart.ToArray(), at15.Snapshot.Dragon.Segments.ToArray());
+
+        var at16 = engine.Step(GameInput.None);
+        Assert.Equal(16, at16.Snapshot.Tick);
+        Assert.Equal(
+            new[] { new Position(15, 18), new Position(16, 18), new Position(17, 18), new Position(18, 18) },
+            at16.Snapshot.Dragon.Segments.ToArray());
+        Assert.Equal(Direction.Left, at16.Snapshot.Dragon.Direction);
+        Assert.Equal(4, at16.Snapshot.Dragon.Length);
+        Assert.Contains(at16.Events, e => e is DragonStoleApple);
+        Assert.Contains(at16.Events, e => e is FoodSpawned);
+        Assert.Equal(0, at16.Snapshot.ApplesEaten);
+        Assert.Equal(0, at16.Snapshot.Score);
+        Assert.NotNull(at16.Snapshot.Apple);
+        Assert.NotEqual(appleBefore, at16.Snapshot.Apple);
+
+        var at17 = engine.Step(GameInput.None);
+        Assert.Equal(17, at17.Snapshot.Tick);
+        Assert.Equal(at16.Snapshot.Dragon.Segments.ToArray(), at17.Snapshot.Dragon.Segments.ToArray());
+        Assert.Equal(GamePhase.Playing, at17.Snapshot.Phase);
     }
 
     [Fact]

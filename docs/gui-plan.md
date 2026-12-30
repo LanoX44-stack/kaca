@@ -84,11 +84,13 @@ v `SnakePainter` iz palete skina.
 
 ## Stanje
 
-- Vseh 6 korakov je izvedenih; rešitev se zgradi brez opozoril in vseh 259 testov
+- Vseh 6 korakov je izvedenih; rešitev se zgradi brez opozoril in vseh 260 testov
   (vključno z novimi testi `GameSession` in `GameController` v `Kaca.Tests/Gui`) je zelenih.
 - Grafična različica je vizualno pregledana prek vseh demo zaslonov (glavni meni, stopnje,
   skini, navodila, potrditev ponastavitve, igralne stopnje 1–9, zaključek stopnje, končni
   zaključek) ter preizkušena s tipkovnico in miško.
 - Objava: `dotnet publish src/Kaca.Gui/Kaca.Gui.csproj -c Release -o "$HOME/.local/share/kaca-gui"`,
   zaganjalnik `~/.local/bin/kaca` in namizni bližnjici brez terminalskega okna.
-- Ročni playtest po [`docs/playtest-checklist.md`](playtest-checklist.md) ostaja odprt.
+- Ročni playtest je izveden 2026-12-30 (dejanski metod: avtomatizirani tester/bot z 30
+  semen na stopnjo + GUI preizkus); kontrolni seznam v
+  [`docs/playtest-checklist.md`](playtest-checklist.md).

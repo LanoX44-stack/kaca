@@ -1,12 +1,13 @@
 # Matrika sledljivosti: zahteve in sprejemni kriteriji → testi
 
 Ta matrika povezuje vsak sprejemni kriterij iz `openspec/kaca.oschema.json` z avtomatiziranimi
-xUnit testi. Ročni koraki iz `tkt-playtest-balance` (playtest in uravnoteženje) so edina
-načrtovana izjema in tukaj niso navedeni.
+xUnit testi. Ročni koraki iz `tkt-playtest-balance` so izvedeni 2026-12-30 (ročni playtest:
+asistent, dejanski metod = avtomatizirani tester/bot z 30 semen na stopnjo (načini expert,
+average, planner) + GUI preizkus; rezultati v `docs/playtest-checklist.md`).
 
 Stanje ob zadnjem preverjanju:
 
-- `dotnet test Kaca.sln`: **245 uspešnih, 0 neuspešnih** (trajanje ~2 s, brez omrežja po obnovi paketov).
+- `dotnet test Kaca.sln`: **260 uspešnih, 0 neuspešnih** (trajanje ~8 s, brez omrežja po obnovi paketov).
 - `dotnet test Kaca.sln --collect:"XPlat Code Coverage"`: pokritost vrstic **`Kaca.Core` = 90,7 %**
   (cilj ≥ 85 %), pokritost vej 85,3 %. Izključene so le generirane datoteke in avtomatske lastnosti
   zapisov brez logike.
@@ -26,7 +27,7 @@ Stanje ob zadnjem preverjanju:
 | AC | Opis | Testi |
 |----|------|-------|
 | `ac-levels-count` | Natanko 9 stopenj 1–9, unikatni ID-ji in imena | `LevelCatalogTests.Katalog_UstrezaNormativniTabeli`, `CatalogGuardTests.KatalogStopenj_MoraImetiNatanko9StopenjVRedu` |
-| `ac-levels-config` | Mreža, hitrost, jabolka, robovi in blokade po matriki | `LevelCatalogTests.Katalog_UstrezaNormativniTabeli`, `LevelCatalogTests.VsakaStopnja_ImaNatankoPredpisaneMehanike` |
+| `ac-levels-config` | Mreža, hitrost, jabolka, robovi in blokade po matriki | `LevelCatalogTests.Katalog_UstrezaNormativniTabeli`, `LevelCatalogTests.VsakaStopnja_ImaNatankoPredpisaneMehanike`, `LevelBeatabilityTests.VseStopnje_SoPremagljive_ZDeterministicnomBotom` |
 | `ac-levels-start` | Kača dolžine 3, glava na (W/2, H/2), smer desno, 5×5 brez blokad | `LevelCatalogTests.VsakaStopnja_SeZgradiInPrestaneValidator`, `LevelCatalogTests.VsakaStopnja_ImaNatankoPredpisaneMehanike`, `FogOfWarTests.Fog_5x5ZacetnoObmocje_PrvoJabolkoZunajObmocja` |
 | `ac-levels-chain` | Stopnja N+1 se odklene; po stopnji 9 končni zaključek | `ProgressionServiceTests.ZaporednoDokoncanjeStopenj1do9_OdklepaVse`, `MenuControllerTests.FinalniZakljucek_PrvicSamoEnkrat`, `AppHostTests.CelotenTok_OdGlavnegaMeniaDoKoncnegaZakljucka_ShraniNapredek` |
 | `ac-levels-food` | Jabolko nikoli na kači, skali, portalu, nevarnosti, patrulji | `LevelCatalogTests.FoodBlocked_NeVsebujeLedInNeDovoliJabolkaNaSkalah`, `FogOfWarTests.Fog_5x5ZacetnoObmocje_PrvoJabolkoZunajObmocja`, `GuardsTests.Strazarji_NikoliNisoKandidatZaJabolko`, `DragonAITests.ZacetniSegmentiZmaja_SoRezerviraniInLocijiviPoOdklepu` |
@@ -92,6 +93,16 @@ Stanje ob zadnjem preverjanju:
 | `ac-platform-core-no-ui` | `Kaca.Core` brez `System.Console`/`DateTime.Now`, samostojna knjižnica | `DomainModelTests.KacaCore_NimaSklicaNaConsoleAliDateTimeNow`, `PlatformTests.KacaCore_JeSamostojnaKnjiznicaBrezProjektnihOdvisnosti` |
 | `ac-platform-test` | Vsi testi uspejo brez ročnih korakov in brez interneta | Celotna zbirka `dotnet test Kaca.sln` (vsi testi so lokalni, brez omrežja in pravega terminala) |
 
+## Grafična različica (Kaca.Gui – nadgradnja specifikacije)
+
+Grafična različica (Avalonia UI 11, celozaslonski zaslon, F11) ponja enak pravila, menije,
+napredek, shrambo in zaključke kot CLI različica; obstoječa testi ostanejo zeleni.
+
+| Testi | Opis |
+|----|------|
+| `GameSessionTests` | Hitrost po stopnji (`TickInterval_UstrezaHitrostiStopnje`), premak na hitrosti (`Advance_PoHitrostiStopnje_PremakneKacoZaEnKorak`), zavrnitev 180° obrat (`TryQueueDirection_ZavrneObratInSprejmeNajvecDveSmeri`), pavza (`TogglePause_UstaviCasInObNovitviNadaljuje`), ponovni zagon (`Restart_PoPavzi_VrneIstiZacetek`). |
+| `GameControllerTests` | Menigi (glavni, stopnje, skini, ponastavitev, zaključki stopnje in končni zaključek: `GlavniMeni_IgrajZacneNaslednjoStopnjo_BackSeVrneVglavniMeni`, `IzbiraStopnje_ZaklenjenaStopnjaOpozori_KljucOdklenjeneZacne`, `IzbiraSkina_OdklenjenSkinSeIzbrani_ZaklenjenOpozori`, `Ponastavitev_ConfirmPonastaviProfil_BackPreklice`, `ZakljucekStopnje_NaprejZacneNaslednjoStopnjo_EscVRneVMeni`, `KoncniZakljucek_ConfirmDelujeKotBack`), igralni ukazi in pokončno ime (`IgralniUkazi_PavzaInRestartDelujeta`, `IgralniZmagovalniTok_ZAvtomaticnimVodenjem_ShraniNapredekInPrikazeZakljucek`). |
+
 ## Posebni kriteriji karte `tkt-test-suite`
 
 | AC | Testi / dokaz |
@@ -100,5 +111,5 @@ Stanje ob zadnjem preverjanju:
 | `ac-tests-determinism` | `DeterminismTests.Stopnja9_IstiScenarijInSeme_TrijeTekiSoEnaki`, `DeterminismTests.Stopnja9_Scenarij_JeNeodvisenOdSkupnegaStanja`, `DeterminismTests.Stopnja9_RazlicnoSeme_SpremeniPotek`. |
 | `ac-tests-journey` | `ProgressionJourneyTests.PotovanjeOdNovegaProfilaDoVsehSkinov_OhraniStanjePoPonovnemZagonu` z `InMemoryProgressStore` in `FakeTimeProvider`. |
 | `ac-tests-coverage` | `dotnet test Kaca.sln --collect:"XPlat Code Coverage"` → `Kaca.Core` 90,7 % vrstic (≥ 85 %). |
-| `ac-tests-fast` | Celotna zbirka (245 testov) teče ~2 s (< 30 s), brez omrežja. |
+| `ac-tests-fast` | Celotna zbirka (260 testov) teče ~8 s (< 30 s), brez omrežja. |
 | `ac-tests-catalog-guards` | `CatalogGuardTests.KatalogStopenj_MoraImetiNatanko9StopenjVRedu`, `CatalogGuardTests.KatalogSkinov_MoraImetiNatanko10SkinovOdNivoja0Do9` z jasnima sporočiloma. |

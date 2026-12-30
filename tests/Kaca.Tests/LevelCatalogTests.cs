@@ -12,15 +12,15 @@ public sealed class LevelCatalogTests
     {
         (int Number, string Id, string Name, int W, int H, int Speed, int Apples, EdgeBehavior Edge, int Rocks, int Portals, bool Fog, int IceBlocks, int Vents, int Guards, bool Dragon)[] expected =
         [
-            (1, "level-1", "Mladi travnik", 10, 10, 4, 5, EdgeBehavior.Wrap, 0, 0, false, 0, 0, 0, false),
-            (2, "level-2", "Sadovnjak", 12, 12, 5, 7, EdgeBehavior.Wrap, 4, 0, false, 0, 0, 0, false),
-            (3, "level-3", "Kameniti most", 14, 14, 6, 9, EdgeBehavior.Solid, 8, 0, false, 0, 0, 0, false),
-            (4, "level-4", "Vrtinci", 14, 14, 7, 10, EdgeBehavior.Solid, 8, 2, false, 0, 0, 0, false),
-            (5, "level-5", "Nočni gozd", 16, 16, 8, 11, EdgeBehavior.Solid, 10, 0, true, 0, 0, 0, false),
-            (6, "level-6", "Ledena trdnjava", 16, 16, 9, 12, EdgeBehavior.Solid, 10, 0, false, 5, 0, 0, false),
-            (7, "level-7", "Ognjeni rudnik", 18, 18, 10, 13, EdgeBehavior.Solid, 12, 0, false, 0, 3, 0, false),
-            (8, "level-8", "Kraljevi labirint", 18, 18, 11, 14, EdgeBehavior.Solid, 24, 0, false, 0, 0, 2, false),
-            (9, "level-9", "Zmajev prestol", 20, 20, 12, 16, EdgeBehavior.Solid, 20, 2, false, 0, 3, 0, true),
+            (1, "level-1", "Mladi travnik", 10, 10, 6, 6, EdgeBehavior.Wrap, 0, 0, false, 0, 0, 0, false),
+            (2, "level-2", "Sadovnjak", 12, 12, 7, 8, EdgeBehavior.Wrap, 8, 0, false, 0, 0, 0, false),
+            (3, "level-3", "Kameniti most", 14, 14, 8, 10, EdgeBehavior.Solid, 12, 0, false, 0, 0, 0, false),
+            (4, "level-4", "Vrtinci", 14, 14, 9, 11, EdgeBehavior.Solid, 10, 2, false, 0, 0, 0, false),
+            (5, "level-5", "Nočni gozd", 16, 16, 10, 12, EdgeBehavior.Solid, 14, 0, true, 0, 0, 0, false),
+            (6, "level-6", "Ledena trdnjava", 16, 16, 11, 14, EdgeBehavior.Solid, 14, 0, false, 5, 0, 0, false),
+            (7, "level-7", "Ognjeni rudnik", 18, 18, 12, 15, EdgeBehavior.Solid, 16, 0, false, 0, 3, 0, false),
+            (8, "level-8", "Kraljevi labirint", 18, 18, 13, 16, EdgeBehavior.Solid, 24, 0, false, 0, 0, 2, false),
+            (9, "level-9", "Zmajev prestol", 20, 20, 14, 21, EdgeBehavior.Solid, 24, 2, false, 0, 3, 0, true),
         ];
 
         Assert.Equal(9, LevelCatalog.All.Length);
@@ -47,7 +47,7 @@ public sealed class LevelCatalogTests
             Assert.Equal(e.Id, LevelCatalog.Get(e.Number).Id);
         }
 
-        Assert.Equal(97, LevelCatalog.All.Sum(l => l.ApplesToWin));
+        Assert.Equal(113, LevelCatalog.All.Sum(l => l.ApplesToWin));
         Assert.Equal(9, LevelCatalog.All.Select(l => l.Id).Distinct().Count());
         Assert.Throws<ArgumentOutOfRangeException>(() => LevelCatalog.Get(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => LevelCatalog.Get(10));
