@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Kaca.Core\Kaca.Core.csproj" />
     <ProjectReference Include="..\..\src\Kaca.Cli\Kaca.Cli.csproj" />
+    <ProjectReference Include="..\..\src\Kaca.Gui\Kaca.Gui.csproj" />
   </ItemGroup>
 
 </Project>

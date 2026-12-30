@@ -1,14 +1,46 @@
 # Kača: Kraljevska pot
 
-**Status:** implementirano (`implemented`). Eden vir resnice je [`openspec/kaca.oschema.json`](openspec/kaca.oschema.json). Implementacija je razdeljena na proste projekte `Kaca.Core` (pravila, brez UI), `Kaca.Cli` (terminal) in `Kaca.Tests` (xUnit).
+**Status:** implementirano (`implemented`). Eden vir resnice je [`openspec/kaca.oschema.json`](openspec/kaca.oschema.json). Implementacija je razdeljena na proste projekte `Kaca.Core` (pravila, brez UI), `Kaca.Cli` (terminal), `Kaca.Gui` (grafična namizna različica, Avalonia UI) in `Kaca.Tests` (xUnit).
 
-Cilj je klasična terminalna kača z **9 stopnjami od lažjega do težjega** in **10 skini**, od katerih **9 odklenite z dokončanjem stopenj** – od preproste Zelene do carske avrora-kače.
+Cilj je klasična kača z **9 stopnjami od lažjega do težjega** in **10 skini**, od katerih **9 odklenite z dokončanjem stopenj** – od preproste Zelene do carske avrora-kače.
 
 ## Hitri zagon
 
 ```bash
 export PATH="$HOME/.dotnet:$PATH"
 dotnet run --project src/Kaca.Cli -c Release
+```
+
+## Grafična različica (Kaca.Gui)
+
+Samostojna namizna aplikacija (Avalonia UI 11.3, .NET 10) brez terminalskega okna.
+Privzeto se odpre čez celoten zaslon (`F11` preklopi celoten zaslon / okno), podpira
+tipkovnico in miško (lebdenje izbere, klik potrdi) ter uporablja isto jedro pravil,
+menije in `profile.json` kot terminalska različica. Vse stopnje, skini, napredek,
+shramba in zaključni zasloni so enaki.
+
+```bash
+dotnet run --project src/Kaca.Gui -c Release            # celozaslonska igra
+dotnet run --project src/Kaca.Gui -c Release -- --windowed
+```
+
+Slike (kača v 10 skinih, zmaj, okolja 9 tem, predmeti, ikona) so izvirne in lokalno
+generirane s skriptom [`tools/generate_assets.py`](tools/generate_assets.py) (Python +
+Pillow, samo razvojno orodje); končni PNG-ji so shranjeni v `src/Kaca.Gui/Assets/`.
+Podrobnosti načrta so v [`docs/gui-plan.md`](docs/gui-plan.md).
+
+Razvojni predogledi brez branja/pisanja profila:
+
+```bash
+dotnet run --project src/Kaca.Gui -c Release -- --demo main
+dotnet run --project src/Kaca.Gui -c Release -- --demo levels|skins|howto|reset
+dotnet run --project src/Kaca.Gui -c Release -- --demo game:7|complete:3|final
+```
+
+Samostojna objava (za namizno bližnjico):
+
+```bash
+dotnet publish src/Kaca.Gui/Kaca.Gui.csproj -c Release -o "$HOME/.local/share/kaca-gui"
 ```
 
 Ciljni način za build in test (brez opozoril, z `-warnaserror`):
@@ -29,6 +61,8 @@ OpenSpec dokument se lahko preveri z `openspec openspec/kaca.oschema.json` ali z
 | `R` | Ponovni zagon (isti seme, izbrani skin) – tudi med pavzo ali na zaslonu GameOver |
 | `Esc` | Vrnitev v glavni meni (izhaj ali prekinitev poskusa) |
 | `Enter` | Potrditev izbire, začetnega zagona stopnje, ponovnega zadnjega jabolka |
+| `Q` | Izhod iz igre (grafična in terminalska različica) |
+| `F11` | Preklop celotnega zaslona / okna (samo grafična različica) |
 
 ## Poteka vmesnika
 
@@ -109,9 +143,12 @@ kaca/
 ├── Kaca.sln
 ├── Directory.Build.props                  # .NET 10, C# 14, TreatWarningsAsErrors
 ├── openspec/                             # kaca.oschema.json, uradna shema
+├── docs/gui-plan.md                      # načrt grafične različice (tehnologija, grafika, struktura)
 ├── src/Kaca.Core/                        # pravila, leveli, mehanike, skini, RenderBuffer
 ├── src/Kaca.Cli/                         # Program, AppHost, MenuController, GameLoop, AnsiRenderer
-└── tests/Kaca.Tests/                     # xUnit: unit, e2e, determinism, journey, UI
+├── src/Kaca.Gui/                         # Avalonia grafična različica (GameWindow, GameSurface, risarji, Assets)
+├── tests/Kaca.Tests/                     # xUnit: unit, e2e, determinism, journey, UI, Gui
+└── tools/generate_assets.py              # generator izvirnih slik za Kaca.Gui (Pillow)
 ```
 
 ## Pot do profile datoteke

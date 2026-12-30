@@ -82,6 +82,37 @@ public sealed class MenuController
 
     public string? Notice => _notice;
 
+    /// <summary>Indeks izbrane vrstice v glavnem meniju (samo za branje; uporablja ga grafični vmesnik).</summary>
+    public int MainMenuIndex => _mainIndex;
+
+    /// <summary>Indeks izbranega polja v mreži stopenj (0–8).</summary>
+    public int LevelIndex => _levelIndex;
+
+    /// <summary>Indeks izbranega skina v katalogu (0–9).</summary>
+    public int SkinIndex => _skinIndex;
+
+    public int? CompletionLevel => _completion?.Level;
+
+    public int CompletionScore => _completion?.Score ?? 0;
+
+    public int? CompletionPreviousBest => _completion?.Result.PreviousBestScore;
+
+    public bool CompletionFirst => _completion?.Result.FirstCompletion ?? false;
+
+    public bool CompletionNewBest => _completion?.Result.NewBestScore ?? false;
+
+    public IReadOnlyList<int> CompletionUnlockedLevels =>
+        _completion is null ? Array.Empty<int>() : _completion.Result.NewlyUnlockedLevels;
+
+    public IReadOnlyList<string> CompletionUnlockedSkins =>
+        _completion is null ? Array.Empty<string>() : _completion.Result.NewlyUnlockedSkins;
+
+    public string? CompletionWarning => _completion?.Warning;
+
+    public bool CorruptionRecovered => _corruptionRecovered;
+
+    public string? CorruptionBackupName => _corruptionBackupName;
+
     public TextScreen Screen => BuildScreen();
 
     public void ApplyProfile(PlayerProfile profile)
@@ -107,6 +138,42 @@ public sealed class MenuController
     {
         _kind = MenuScreenKind.MainMenu;
         _completion = null;
+        _notice = null;
+    }
+
+    /// <summary>Nastavi izbrano vrstico glavnega menija (uporablja grafični vmesnik ob lebdenju miške).</summary>
+    public void SelectMainMenu(int index)
+    {
+        if (_kind != MenuScreenKind.MainMenu || index < 0 || index >= MainMenuLabels.Length || _mainIndex == index)
+        {
+            return;
+        }
+
+        _mainIndex = index;
+        _notice = null;
+    }
+
+    /// <summary>Nastavi izbrano polje v mreži stopenj (0–8).</summary>
+    public void SelectLevel(int index)
+    {
+        if (_kind != MenuScreenKind.LevelSelect || index < 0 || index >= LevelCatalog.Count || _levelIndex == index)
+        {
+            return;
+        }
+
+        _levelIndex = index;
+        _notice = null;
+    }
+
+    /// <summary>Nastavi izbrani skin v katalogu (0–9).</summary>
+    public void SelectSkin(int index)
+    {
+        if (_kind != MenuScreenKind.SkinSelect || index < 0 || index >= SkinCatalog.All.Length || _skinIndex == index)
+        {
+            return;
+        }
+
+        _skinIndex = index;
         _notice = null;
     }
 
